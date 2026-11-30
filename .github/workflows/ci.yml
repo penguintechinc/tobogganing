@@ -129,7 +129,7 @@ jobs:
 
     - name: Type check with mypy (gate on NEW errors only; ~1453 pre-existing baselined)
       run: |
-        pip install --no-cache-dir mypy==1.14.0 mypy-baseline==0.7.4
+        pip install --no-cache-dir mypy==1.14.0 mypy-baseline==0.7.4 types-grpcio==1.85.0.20261122 types-protobuf==4.25.0.20240417
         cd hub_api
         # mypy exits non-zero whenever ANY error exists, baselined or not —
         # writing to a file first (instead of piping directly) keeps that

@@ -51,6 +51,7 @@ proto: ## Generate gRPC stubs from .proto files
 	@python3 -m grpc_tools.protoc \
 		-I proto \
 		--python_out=proto \
+		--pyi_out=proto \
 		--grpc_python_out=proto \
 		proto/netsvcs/v1/manager.proto \
 		proto/hubauth/v1/hubauth.proto

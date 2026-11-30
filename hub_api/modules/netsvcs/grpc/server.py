@@ -43,8 +43,10 @@ def _extract_bearer_token_from_metadata(context: grpc.aio.ServicerContext) -> st
     Returns:
         Token string if present, None otherwise.
     """
-    metadata_dict = dict(context.invocation_metadata())
+    metadata_dict = dict(context.invocation_metadata() or ())
     auth_header = metadata_dict.get("authorization", "")
+    if not isinstance(auth_header, str):
+        return None
     if not auth_header.startswith("Bearer "):
         return None
     return auth_header[7:].strip()

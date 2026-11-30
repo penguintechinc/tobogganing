@@ -259,7 +259,7 @@ class ZoneManager:
                 return None
 
         now = datetime.now(timezone.utc)
-        updates = {}
+        updates: dict[str, Any] = {}
 
         if name:
             updates["name"] = name
