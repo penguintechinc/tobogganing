@@ -62,7 +62,7 @@ def build_machine_claims(
         "jti": uuid.uuid4().hex,
     }
 
-    if token_type == "refresh":
-        claims["token_type"] = "refresh"
+    if token_type == "refresh":  # nosec B105 - token_type discriminator, not a credential
+        claims["token_type"] = "refresh"  # nosec B105 - token_type discriminator, not a credential
 
     return claims
