@@ -17,7 +17,8 @@ env:
 
 jobs:
   validate-version:
-    runs-on: ubuntu-24.04
+    # Positive-trust routing: dal2alpha only for same-repo non-main pushes / same-repo PRs into non-main; all else GitHub-hosted.
+    runs-on: ${{ fromJSON(((github.event_name == 'push' && startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha"}' || '"ubuntu-24.04"') }}
     name: Validate Version Format
 
     steps:
@@ -65,7 +66,8 @@ jobs:
         echo "Workflow Run: ${{ github.run_number }}"
 
   component-consistency:
-    runs-on: ubuntu-24.04
+    # Positive-trust routing: dal2alpha only for same-repo non-main pushes / same-repo PRs into non-main; all else GitHub-hosted.
+    runs-on: ${{ fromJSON(((github.event_name == 'push' && startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha"}' || '"ubuntu-24.04"') }}
     name: Check All Components Support Version
 
     steps:
@@ -97,7 +99,8 @@ jobs:
         [ -d "website/src" ] && echo "  ✓ Frontend src directory found"
 
   security-check:
-    runs-on: ubuntu-24.04
+    # Positive-trust routing: dal2alpha only for same-repo non-main pushes / same-repo PRs into non-main; all else GitHub-hosted.
+    runs-on: ${{ fromJSON(((github.event_name == 'push' && startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha"}' || '"ubuntu-24.04"') }}
     name: Security Scanning with Version Context
     # Reporter only, not a merge gate — this job's bandit/gosec steps below
     # summarize scan status alongside the .version bump; the actual gating

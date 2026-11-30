@@ -23,7 +23,8 @@ env:
 jobs:
   # Scope detection for release-bound PRs. PR -> main, push, release => everything runs.
   changes:
-    runs-on: ${{ fromJSON((github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/') || github.event_name == 'release' || github.base_ref == 'main' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository)) && '"ubuntu-24.04"' || '{"group":"dal2alpha"}') }}
+    # Positive-trust routing: dal2alpha only for same-repo non-main pushes / same-repo PRs into non-main; all else GitHub-hosted.
+    runs-on: ${{ fromJSON(((github.event_name == 'push' && startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha"}' || '"ubuntu-24.04"') }}
     outputs:
       python: ${{ steps.f.outputs.python }}
       go: ${{ steps.f.outputs.go }}
@@ -63,6 +64,13 @@ jobs:
           for k in $keys; do emit "$k" true; done
           exit 0
         fi
+        # Fail closed: any changed file outside a known component dir and not docs-only => run everything.
+        known='^(hub_api|libs|shared|proto|portal|agents/node-agent|services/hub-router|services/hub-router-rs|engines/testserver-rs|engines/netsvcs-dns|docs|docs-website)/|\.md$|^(pyproject\.toml|pytest\.ini|\.dockerignore)$|requirements.*\.txt$|uv\.lock$|(^|/)Dockerfile'
+        if printf '%s\n' "$changed" | grep -Evq "$known"; then
+          echo "unrecognized changed path(s) => everything (fail closed)"
+          for k in $keys; do emit "$k" true; done
+          exit 0
+        fi
         match() {
           if printf '%s\n' "$changed" | grep -Eq "$2"; then emit "$1" true; echo "$1=true"; else emit "$1" false; echo "$1=false"; fi
         }
@@ -81,8 +89,8 @@ jobs:
   test-manager:
     needs: changes
     if: needs.changes.outputs.python == 'true' || github.base_ref == 'main'
-    # Runner routing: main/tags/release/base-main/fork PR => hosted; else group dal2alpha (no hosted fallback).
-    runs-on: ${{ fromJSON((github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/') || github.event_name == 'release' || github.base_ref == 'main' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository)) && '"ubuntu-24.04"' || '{"group":"dal2alpha"}') }}
+    # Positive-trust routing: dal2alpha only for same-repo non-main pushes / same-repo PRs into non-main; all else GitHub-hosted.
+    runs-on: ${{ fromJSON(((github.event_name == 'push' && startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha"}' || '"ubuntu-24.04"') }}
     strategy:
       matrix:
         python-version: [3.13]
@@ -147,8 +155,8 @@ jobs:
   test-headend:
     needs: changes
     if: needs.changes.outputs.go == 'true' || github.base_ref == 'main'
-    # Runner routing: main/tags/release/base-main/fork PR => hosted; else group dal2alpha (no hosted fallback).
-    runs-on: ${{ fromJSON((github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/') || github.event_name == 'release' || github.base_ref == 'main' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository)) && '"ubuntu-24.04"' || '{"group":"dal2alpha"}') }}
+    # Positive-trust routing: dal2alpha only for same-repo non-main pushes / same-repo PRs into non-main; all else GitHub-hosted.
+    runs-on: ${{ fromJSON(((github.event_name == 'push' && startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha"}' || '"ubuntu-24.04"') }}
     strategy:
       matrix:
         go-version: [1.24]
@@ -200,8 +208,8 @@ jobs:
   test-node-agent:
     needs: changes
     if: needs.changes.outputs.node_agent == 'true' || github.base_ref == 'main'
-    # Runner routing: main/tags/release/base-main/fork PR => hosted; else group dal2alpha (no hosted fallback).
-    runs-on: ${{ fromJSON((github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/') || github.event_name == 'release' || github.base_ref == 'main' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository)) && '"ubuntu-24.04"' || '{"group":"dal2alpha"}') }}
+    # Positive-trust routing: dal2alpha only for same-repo non-main pushes / same-repo PRs into non-main; all else GitHub-hosted.
+    runs-on: ${{ fromJSON(((github.event_name == 'push' && startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha"}' || '"ubuntu-24.04"') }}
 
     steps:
     - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5  # v4
@@ -250,8 +258,8 @@ jobs:
   test-testserver-rs:
     needs: changes
     if: needs.changes.outputs.testserver_rs == 'true' || github.base_ref == 'main'
-    # Runner routing: main/tags/release/base-main/fork PR => hosted; else group dal2alpha (no hosted fallback).
-    runs-on: ${{ fromJSON((github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/') || github.event_name == 'release' || github.base_ref == 'main' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository)) && '"ubuntu-24.04"' || '{"group":"dal2alpha"}') }}
+    # Positive-trust routing: dal2alpha only for same-repo non-main pushes / same-repo PRs into non-main; all else GitHub-hosted.
+    runs-on: ${{ fromJSON(((github.event_name == 'push' && startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha"}' || '"ubuntu-24.04"') }}
 
     steps:
     - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5  # v4
@@ -318,8 +326,8 @@ jobs:
   test-hub-router-rs:
     needs: changes
     if: needs.changes.outputs.hub_router_rs == 'true' || github.base_ref == 'main'
-    # Runner routing: main/tags/release/base-main/fork PR => hosted; else group dal2alpha (no hosted fallback).
-    runs-on: ${{ fromJSON((github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/') || github.event_name == 'release' || github.base_ref == 'main' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository)) && '"ubuntu-24.04"' || '{"group":"dal2alpha"}') }}
+    # Positive-trust routing: dal2alpha only for same-repo non-main pushes / same-repo PRs into non-main; all else GitHub-hosted.
+    runs-on: ${{ fromJSON(((github.event_name == 'push' && startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha"}' || '"ubuntu-24.04"') }}
 
     steps:
     - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5  # v4
@@ -381,8 +389,8 @@ jobs:
   test-netsvcs-dns:
     needs: changes
     if: needs.changes.outputs.netsvcs_dns == 'true' || github.base_ref == 'main'
-    # Runner routing: main/tags/release/base-main/fork PR => hosted; else group dal2alpha (no hosted fallback).
-    runs-on: ${{ fromJSON((github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/') || github.event_name == 'release' || github.base_ref == 'main' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository)) && '"ubuntu-24.04"' || '{"group":"dal2alpha"}') }}
+    # Positive-trust routing: dal2alpha only for same-repo non-main pushes / same-repo PRs into non-main; all else GitHub-hosted.
+    runs-on: ${{ fromJSON(((github.event_name == 'push' && startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha"}' || '"ubuntu-24.04"') }}
 
     steps:
     - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5  # v4
@@ -425,8 +433,8 @@ jobs:
   test-portal-e2e:
     needs: changes
     if: needs.changes.outputs.portal == 'true' || github.base_ref == 'main'
-    # Runner routing: main/tags/release/base-main/fork PR => hosted; else group dal2alpha (no hosted fallback).
-    runs-on: ${{ fromJSON((github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/') || github.event_name == 'release' || github.base_ref == 'main' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository)) && '"ubuntu-24.04"' || '{"group":"dal2alpha"}') }}
+    # Positive-trust routing: dal2alpha only for same-repo non-main pushes / same-repo PRs into non-main; all else GitHub-hosted.
+    runs-on: ${{ fromJSON(((github.event_name == 'push' && startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha"}' || '"ubuntu-24.04"') }}
 
     steps:
     - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5  # v4
@@ -460,8 +468,8 @@ jobs:
   security-scan:
     needs: changes
     if: needs.changes.outputs.scan == 'true' || github.base_ref == 'main'
-    # Runner routing: main/tags/release/base-main/fork PR => hosted; else group dal2alpha (no hosted fallback).
-    runs-on: ${{ fromJSON((github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/') || github.event_name == 'release' || github.base_ref == 'main' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository)) && '"ubuntu-24.04"' || '{"group":"dal2alpha"}') }}
+    # Positive-trust routing: dal2alpha only for same-repo non-main pushes / same-repo PRs into non-main; all else GitHub-hosted.
+    runs-on: ${{ fromJSON(((github.event_name == 'push' && startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha"}' || '"ubuntu-24.04"') }}
     permissions:
       contents: read
       security-events: write
@@ -535,8 +543,8 @@ jobs:
       needs.test-manager.result != 'failure' && needs.test-manager.result != 'cancelled' &&
       needs.test-headend.result != 'failure' && needs.test-headend.result != 'cancelled' &&
       needs.security-scan.result != 'failure' && needs.security-scan.result != 'cancelled'
-    # TEMPORARY exception 2: PR (untrusted) image builds stay GitHub-hosted until Kata runners are live.
-    runs-on: ${{ fromJSON((github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/') || github.event_name == 'release' || github.base_ref == 'main' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) || github.event_name == 'pull_request') && '"ubuntu-24.04"' || '{"group":"dal2alpha"}') }}
+    # Positive-trust routing: dal2alpha only for same-repo non-main pushes / same-repo PRs into non-main; all else GitHub-hosted (TEMPORARY exception 2: PR image builds stay hosted).
+    runs-on: ${{ fromJSON((github.event_name == 'push' && startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/main') && '{"group":"dal2alpha"}' || '"ubuntu-24.04"') }}
     permissions:
       contents: read
       packages: write
@@ -630,8 +638,8 @@ jobs:
   security-scan-release:
     needs: changes
     if: needs.changes.outputs.scan == 'true' || github.base_ref == 'main'
-    # Runner routing: main/tags/release/base-main/fork PR => hosted; else group dal2alpha (no hosted fallback).
-    runs-on: ${{ fromJSON((github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/') || github.event_name == 'release' || github.base_ref == 'main' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository)) && '"ubuntu-24.04"' || '{"group":"dal2alpha"}') }}
+    # Positive-trust routing: dal2alpha only for same-repo non-main pushes / same-repo PRs into non-main; all else GitHub-hosted.
+    runs-on: ${{ fromJSON(((github.event_name == 'push' && startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha"}' || '"ubuntu-24.04"') }}
     permissions:
       contents: read
       security-events: write
@@ -663,7 +671,8 @@ jobs:
       !cancelled() && needs.changes.result == 'success' &&
       (needs.changes.outputs.python == 'true' || github.base_ref == 'main') &&
       needs.build-images.result != 'failure' && needs.build-images.result != 'cancelled'
-    runs-on: ${{ fromJSON((github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/') || github.event_name == 'release' || github.base_ref == 'main' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository)) && '"ubuntu-24.04"' || '{"group":"dal2alpha"}') }}
+    # Positive-trust routing: dal2alpha only for same-repo non-main pushes / same-repo PRs into non-main; all else GitHub-hosted.
+    runs-on: ${{ fromJSON(((github.event_name == 'push' && startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha"}' || '"ubuntu-24.04"') }}
     services:
       redis:
         image: redis:7
@@ -704,7 +713,8 @@ jobs:
     name: CI gate
     needs: [changes, test-manager, test-headend, test-node-agent, test-testserver-rs, test-hub-router-rs, test-netsvcs-dns, test-portal-e2e, security-scan, security-scan-release, build-images, integration-test]
     if: always()
-    runs-on: ${{ fromJSON((github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/') || github.event_name == 'release' || github.base_ref == 'main' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository)) && '"ubuntu-24.04"' || '{"group":"dal2alpha"}') }}
+    # Positive-trust routing: dal2alpha only for same-repo non-main pushes / same-repo PRs into non-main; all else GitHub-hosted.
+    runs-on: ${{ fromJSON(((github.event_name == 'push' && startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha"}' || '"ubuntu-24.04"') }}
     steps:
     - name: Verify scoped jobs (a failed or cancelled expected job fails the gate)
       env:
