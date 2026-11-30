@@ -423,7 +423,13 @@ async def issue_auth_token() -> tuple[dict[str, Any], int]:
                         error=str(e),
                     )
             else:
-                logger.warning("cluster_manager_not_configured")
+                # Fail loud: a missing auth backend is a server misconfig,
+                # not a credential failure — never mask it as 401.
+                logger.error("cluster_manager_not_configured")
+                return (
+                    {"error": "Service unavailable: authentication backend not configured"},
+                    503,
+                )
 
         elif node_type in ("client_docker", "client_native"):
             # Authenticate client nodes
@@ -447,7 +453,13 @@ async def issue_auth_token() -> tuple[dict[str, Any], int]:
                         error=str(e),
                     )
             else:
-                logger.warning("client_registry_not_configured")
+                # Fail loud: a missing auth backend is a server misconfig,
+                # not a credential failure — never mask it as 401.
+                logger.error("client_registry_not_configured")
+                return (
+                    {"error": "Service unavailable: authentication backend not configured"},
+                    503,
+                )
 
         if not authenticated:
             logger.warning(

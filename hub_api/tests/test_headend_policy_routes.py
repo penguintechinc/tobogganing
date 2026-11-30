@@ -397,20 +397,16 @@ async def test_post_auth_token_missing_fields(app_with_sase: Quart) -> None:
 
 
 @pytest.mark.asyncio
-async def test_post_auth_token_cluster_auth_success(app_with_sase: Quart) -> None:
-    """Test POST /api/v1/auth/token issues token for authenticated cluster.
+async def test_post_auth_token_cluster_manager_not_configured(app_with_sase: Quart) -> None:
+    """POST /api/v1/auth/token fails loud (503) when CLUSTER_MANAGER is not configured.
+
+    A missing auth backend is a server misconfiguration, never masked as 401/500.
 
     Args:
-        app_with_sase: Test app with SASE module.
+        app_with_sase: Test app with SASE module (no CLUSTER_MANAGER).
     """
+    app_with_sase.config.pop("CLUSTER_MANAGER", None)
     client = app_with_sase.test_client()
-
-    # app_with_sase does not configure CLUSTER_MANAGER, so authentication
-    # always falls through to the "not authenticated" branch below — this
-    # test only asserts that fallback is a clean 401/500, not a crash.
-    # (asyncio.to_thread was never on the real call path here — the
-    # handler awaits cluster_manager.authenticate_cluster() directly — so
-    # a prior mock on it was dead and has been removed.)
     response = await client.post(
         "/api/v1/auth/token",
         json={
@@ -419,15 +415,9 @@ async def test_post_auth_token_cluster_auth_success(app_with_sase: Quart) -> Non
             "api_key": "test-api-key",
         },
     )
-
-    if response.status_code == 200:
-        data = await response.get_json()
-        assert "access_token" in data
-        assert "refresh_token" in data
-        assert data["expires_in"] == 3600
-    else:
-        # Acceptable if cluster_manager not configured
-        assert response.status_code in (401, 500)
+    assert response.status_code == 503
+    data = await response.get_json()
+    assert "authentication backend not configured" in data["error"]
 
 
 @pytest.mark.asyncio
@@ -437,9 +427,12 @@ async def test_post_auth_token_cluster_auth_failed(app_with_sase: Quart) -> None
     Args:
         app_with_sase: Test app with SASE module.
     """
+    cluster_manager = MagicMock()
+    cluster_manager.authenticate_cluster = AsyncMock(return_value=None)
+    app_with_sase.config["CLUSTER_MANAGER"] = cluster_manager
     client = app_with_sase.test_client()
 
-    # Send auth request with invalid api_key (cluster_manager will reject it)
+    # Send auth request with invalid api_key (cluster_manager rejects it)
     response = await client.post(
         "/api/v1/auth/token",
         json={
