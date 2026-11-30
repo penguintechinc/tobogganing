@@ -62,9 +62,16 @@ class TestVerifyEnrollmentToken:
             assert _verify_enrollment_token("wrong") is False
 
 
-@pytest.fixture
-def app_with_certs(app: Quart) -> Quart:
-    """App with a bootstrap token configured and cert feature gate open.
+_ENROLL_JWT: dict[str, str] = {}
+
+
+@pytest_asyncio.fixture
+async def app_with_certs(app: Quart) -> Quart:
+    """App with a KEY_PROVIDER and a tenant-bound enrollment machine-JWT.
+
+    Legacy static bootstrap tokens carry no tenant and are rejected
+    (fix/tenant-claim-and-fail-loud), so tests authenticate with a
+    machine-JWT scoped to tenant "default".
 
     Args:
         app: Base test app fixture.
@@ -72,6 +79,12 @@ def app_with_certs(app: Quart) -> Quart:
     Returns:
         Quart app usable for POST /api/v1/certs/certificates.
     """
+    if "KEY_PROVIDER" not in app.config or app.config["KEY_PROVIDER"] is None:
+        private_pem, public_pem = generate_rsa_key_pair()
+        app.config["KEY_PROVIDER"] = InAppKeyProvider(private_pem, public_pem)
+    _ENROLL_JWT["token"] = await _machine_jwt(
+        app, sub_id="cluster-1", node_type="kubernetes_node", tenant="default"
+    )
     return app
 
 
@@ -85,8 +98,6 @@ def app_with_key_provider(app_with_certs: Quart) -> Quart:
     Returns:
         Quart app with KEY_PROVIDER configured for JWT signing/verification.
     """
-    private_pem, public_pem = generate_rsa_key_pair()
-    app_with_certs.config["KEY_PROVIDER"] = InAppKeyProvider(private_pem, public_pem)
     return app_with_certs
 
 
@@ -119,8 +130,8 @@ def _flag_on() -> Any:
 
 
 def _bootstrap_headers() -> dict[str, str]:
-    """Build Authorization header using the legacy bootstrap token allowlist."""
-    return {"Authorization": "Bearer test-bootstrap-token"}
+    """Build Authorization header with the tenant-bound enrollment machine-JWT."""
+    return {"Authorization": f"Bearer {_ENROLL_JWT['token']}"}
 
 
 @contextmanager
@@ -136,7 +147,7 @@ def _with_registered_client(client_id: str, tenant: str = "default") -> Iterator
     """
     with patch("hub_api.core.api.certs.ClientRegistry") as mock_cls:
         mock_cls.return_value.get_client = AsyncMock(
-            return_value=MagicMock(id=client_id, tenant=tenant, cluster_id="cluster-x")
+            return_value=MagicMock(id=client_id, tenant=tenant, cluster_id="cluster-1")
         )
         yield mock_cls
 

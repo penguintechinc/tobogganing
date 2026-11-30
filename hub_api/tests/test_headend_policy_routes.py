@@ -15,6 +15,17 @@ import pytest
 from quart import Quart
 
 
+async def _tenant_jwt(app: Any) -> str:
+    """Mint a tenant-bound cluster machine-JWT (legacy static tokens carry no tenant)."""
+    from hub_api.auth.jwt import encode_access_token
+    from hub_api.auth.machine_claims import build_machine_claims
+
+    claims = build_machine_claims(
+        sub_id="cluster-1", node_type="kubernetes_node", tenant="default", iss="tobogganing"
+    )
+    return await encode_access_token(claims, app.config["KEY_PROVIDER"], ttl_hours=1)
+
+
 @pytest.mark.asyncio
 async def test_get_firewall_rules_no_auth(app_with_sase: Quart) -> None:
     """Test GET /api/v1/firewall/rules fails without auth.
@@ -58,8 +69,7 @@ async def test_get_firewall_rules_success(app_with_sase: Quart) -> None:
         app_with_sase: Test app with SASE module.
     """
     # Set HEADEND_API_TOKEN env var (this is what the Go client uses)
-    test_token = "test-headend-token"
-    os.environ["HEADEND_API_TOKEN"] = test_token
+    test_token = await _tenant_jwt(app_with_sase)
 
     client = app_with_sase.test_client()
 
@@ -150,8 +160,7 @@ async def test_get_headend_ports_success(app_with_sase: Quart) -> None:
     Args:
         app_with_sase: Test app with SASE module.
     """
-    test_token = "test-headend-token"
-    os.environ["HEADEND_API_TOKEN"] = test_token
+    test_token = await _tenant_jwt(app_with_sase)
 
     client = app_with_sase.test_client()
 
@@ -192,8 +201,7 @@ async def test_get_headend_ports_not_found(app_with_sase: Quart) -> None:
     Args:
         app_with_sase: Test app with SASE module.
     """
-    test_token = "test-headend-token"
-    os.environ["HEADEND_API_TOKEN"] = test_token
+    test_token = await _tenant_jwt(app_with_sase)
 
     client = app_with_sase.test_client()
 
@@ -261,8 +269,7 @@ async def test_get_wireguard_peers_success(app_with_sase: Quart) -> None:
     Args:
         app_with_sase: Test app with SASE module.
     """
-    test_token = "test-headend-token"
-    os.environ["HEADEND_API_TOKEN"] = test_token
+    test_token = await _tenant_jwt(app_with_sase)
 
     client = app_with_sase.test_client()
 
@@ -808,8 +815,7 @@ async def test_get_headend_ports_tenant_param_ignored(app_with_sase: Quart) -> N
     """
     client = app_with_sase.test_client()
 
-    test_token = "test-headend-token"
-    os.environ["HEADEND_API_TOKEN"] = test_token
+    test_token = await _tenant_jwt(app_with_sase)
 
     with patch("hub_api.api.headend_routes.get_port_config_manager") as mock_get_pcm:
         mock_pcm = AsyncMock()

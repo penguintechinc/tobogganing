@@ -239,8 +239,8 @@ def require_tenant(func: Callable[..., Any]) -> Callable[..., Any]:
             return jsonify({"error": "Unauthorized: invalid token"}), 403
 
         # Verify tenant claim is present
-        if "tenant" not in claims:
-            return jsonify({"error": "Unauthorized: missing tenant claim"}), 403
+        if not claims.get("tenant"):
+            return jsonify({"error": "Unauthorized: missing tenant claim"}), 401
 
         # Cookie-authenticated, state-changing requests must carry a matching
         # CSRF token (double-submit); bearer-header requests are exempt.
@@ -287,8 +287,8 @@ def require_scope(*required_scopes: str) -> Callable[[Callable[..., Any]], Calla
                 return jsonify({"error": "Unauthorized: invalid token"}), 403
 
             # Verify tenant claim is present (tenant-first)
-            if "tenant" not in claims:
-                return jsonify({"error": "Unauthorized: missing tenant claim"}), 403
+            if not claims.get("tenant"):
+                return jsonify({"error": "Unauthorized: missing tenant claim"}), 401
 
             # Check scopes
             token_scope = claims.get("scope", "")
@@ -556,7 +556,7 @@ def require_admin(func: Callable[..., Any]) -> Callable[..., Any]:
         token_valid = await _validate_and_store_token()
         if token_valid:
             claims = current_claims()
-            if claims and "tenant" in claims:
+            if claims and claims.get("tenant"):
                 token_scopes = set(claims.get("scope", "").split())
                 if _scope_satisfied("*:admin", token_scopes):
                     # Cookie-authenticated, state-changing requests must carry
@@ -636,6 +636,10 @@ async def _extract_machine_identity(
     claims = decode_token(token, key_provider)
     if not claims:
         return None, "invalid_or_expired_token"
+
+    # Tenant-first: every token MUST carry a non-empty tenant claim
+    if not claims.get("tenant"):
+        return None, "missing_tenant"
 
     # Machine-JWT must have aud=="headend"
     if claims.get("aud") != "headend":
@@ -740,15 +744,16 @@ def require_machine_jwt(
                         403,
                     )
 
-                # Legacy static token accepted with proper scopes
-                g.machine_tenant = "default"
-                g.machine_sub = "legacy"
-                logger.info(
-                    "legacy_token_authenticated",
-                    tenant=g.machine_tenant,
+                # Legacy static tokens carry no tenant claim; every token MUST
+                # carry tenant, so they are rejected (no "default" fallback).
+                logger.warning(
+                    "legacy_token_rejected_missing_tenant",
                     scopes=required_scopes,
                 )
-                return await func(*args, **kwargs)
+                return (
+                    jsonify({"error": "Unauthorized: missing tenant claim"}),
+                    401,
+                )
             else:
                 # Flag ON: machine-JWT required, legacy disabled
                 logger.warning(

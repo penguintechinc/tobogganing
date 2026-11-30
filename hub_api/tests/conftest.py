@@ -673,3 +673,18 @@ def _reset_auth_rate_limiters() -> None:
         enrollment._enroll_secret_limiter,
     ):
         limiter._fallback_counters.clear()
+
+
+@pytest.fixture(autouse=True)
+def _fake_hubauth_grpc_server(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Stub the hubauth gRPC server so lifespan tests don't bind real ports.
+
+    Startup is fail-loud on gRPC start failure; tests that exercise that path
+    patch create_hubauth_grpc_server themselves (inner patch wins).
+    """
+    import hub_api.api.grpc.hubauth_server as hubauth_server
+
+    fake = MagicMock()
+    fake.start = AsyncMock()
+    fake.stop = AsyncMock()
+    monkeypatch.setattr(hubauth_server, "create_hubauth_grpc_server", AsyncMock(return_value=fake))

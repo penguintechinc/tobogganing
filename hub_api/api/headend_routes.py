@@ -398,7 +398,7 @@ async def issue_auth_token() -> tuple[dict[str, Any], int]:
         authenticated = False
         permissions = []
         metadata: dict[str, Any] = {}
-        tenant_id = "default"
+        tenant_id: str | None = None  # set only from the authenticated principal
         authenticated_principal: Any = None  # Track authenticated principal for sub claim
 
         if node_type in ("kubernetes_node", "raw_compute"):
@@ -457,6 +457,13 @@ async def issue_auth_token() -> tuple[dict[str, Any], int]:
             )
             return (
                 {"error": "Authentication failed"},
+                401,
+            )
+
+        if not tenant_id:
+            logger.warning("jwt_generation_missing_tenant", node_type=node_type)
+            return (
+                {"error": "Authentication failed: principal has no tenant"},
                 401,
             )
 
@@ -609,7 +616,13 @@ async def refresh_auth_token() -> tuple[dict[str, Any], int]:
                 401,
             )
 
-        tenant_id = claims.get("tenant", "default")
+        tenant_id = claims.get("tenant")
+        if not tenant_id:
+            logger.warning("refresh_token_missing_tenant")
+            return (
+                {"error": "Unauthorized: missing tenant claim"},
+                401,
+            )
         cluster_manager = ClusterManager(db, tenant_id)
 
         # Perform token rotation with replay protection

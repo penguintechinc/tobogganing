@@ -11,6 +11,7 @@ import pytest_asyncio
 from quart import Quart
 
 from hub_api.auth.jwt import decode_token, encode_access_token
+from hub_api.auth.machine_claims import build_machine_claims
 from hub_api.core import CertificateManager
 from hub_api.crypto import InAppKeyProvider, generate_rsa_key_pair
 from hub_api.entitlements.gate import require_feature
@@ -112,17 +113,20 @@ async def valid_tenant_token(app_with_sase: Quart) -> str:
     return token
 
 
-@pytest.fixture
-def enrollment_token() -> str:
-    """Provide a valid enrollment token.
+@pytest_asyncio.fixture
+async def enrollment_token(app_with_sase: Quart) -> str:
+    """Provide a tenant-bound enrollment machine-JWT.
+
+    Legacy static bootstrap tokens carry no tenant claim and are rejected
+    (fix/tenant-claim-and-fail-loud), so enrollment uses a machine-JWT.
 
     Returns:
-        Enrollment token matching ENROLLMENT_BOOTSTRAP_TOKEN env var.
+        Machine-JWT for cluster-1 in tenant "default".
     """
-    # Set the env var for this test
-    token = "test-enrollment-token-12345"
-    os.environ["ENROLLMENT_BOOTSTRAP_TOKEN"] = token
-    return token
+    claims = build_machine_claims(
+        sub_id="cluster-1", node_type="kubernetes_node", tenant="default", iss="tobogganing"
+    )
+    return await encode_access_token(claims, app_with_sase.config["KEY_PROVIDER"], ttl_hours=1)
 
 
 # =============================================================================
@@ -255,7 +259,7 @@ async def test_certificate_generation_headend_success(
         mock_flag.return_value = True
         mock_cluster_cls.return_value.get_cluster = AsyncMock(
             return_value=MagicMock(
-                id="headend-1", tenant="default", headend_url="https://headend-1.example.com"
+                id="cluster-1", tenant="default", headend_url="https://cluster-1.example.com"
             )
         )
 
@@ -263,12 +267,12 @@ async def test_certificate_generation_headend_success(
             "/api/v1/certs/certificates",
             json={
                 "type": "headend",
-                "id": "headend-1",
+                "id": "cluster-1",
                 "name": "test-headend",
                 # regression: cross-tenant cert issuance via SAN (security-audit
                 # 2026-09-22) — this body SAN must be ignored; the fixture's
                 # generate_headend_certificate is asserted below.
-                "san_names": ["headend-1.example.com", "headend-1.local"],
+                "san_names": ["cluster-1.example.com", "cluster-1.local"],
             },
             headers={"Authorization": f"Bearer {enrollment_token}"},
         )

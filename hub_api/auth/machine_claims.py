@@ -38,6 +38,8 @@ def build_machine_claims(
     Returns:
         Claims dict with sub, iss, aud, tenant, scope, jti, and optionally token_type.
     """
+    if not isinstance(tenant, str) or not tenant:
+        raise ValueError("tenant is required for machine-JWT claims")
     is_cluster = node_type in ("kubernetes_node", "raw_compute", "headend")
     is_dns_resolver = node_type == "dns_resolver"
 

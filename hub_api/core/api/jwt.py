@@ -277,7 +277,7 @@ async def generate_jwt_token() -> tuple[dict[str, Any], int]:
         authenticated = False
         permissions = []
         metadata: dict[str, Any] = {}
-        tenant_id = "default"  # Phase-2 default; will use node metadata in Phase-3
+        tenant_id: str | None = None  # set only from the authenticated principal
         authenticated_principal: Any = None  # Track authenticated principal for sub claim
 
         if node_type in ("kubernetes_node", "raw_compute"):
@@ -336,6 +336,13 @@ async def generate_jwt_token() -> tuple[dict[str, Any], int]:
             )
             return (
                 {"error": "Authentication failed"},
+                401,
+            )
+
+        if not tenant_id:
+            logger.warning("jwt_generation_missing_tenant", node_type=node_type)
+            return (
+                {"error": "Authentication failed: principal has no tenant"},
                 401,
             )
 

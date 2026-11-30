@@ -39,6 +39,9 @@ async def encode_access_token(
     required_claims = {"sub", "iss", "aud", "tenant"}
     if not required_claims.issubset(claims.keys()):
         raise ValueError(f"Missing required claims: {required_claims - set(claims.keys())}")
+    tenant = claims.get("tenant")
+    if not isinstance(tenant, str) or not tenant:
+        raise ValueError("Missing required claims: tenant must be a non-empty string")
 
     now = int(time.time())
     payload = {
@@ -108,7 +111,8 @@ def decode_token(
         )
 
         # Verify mandatory tenant claim
-        if "tenant" not in claims:
+        tenant = claims.get("tenant")
+        if not isinstance(tenant, str) or not tenant:
             return None
 
         if expected_iss is not None and claims.get("iss") != expected_iss:
