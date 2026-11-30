@@ -676,12 +676,17 @@ def _reset_auth_rate_limiters() -> None:
 
 
 @pytest.fixture(autouse=True)
-def _fake_hubauth_grpc_server(monkeypatch: pytest.MonkeyPatch) -> None:
+def _fake_hubauth_grpc_server(
+    request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Stub the hubauth gRPC server so lifespan tests don't bind real ports.
 
-    Startup is fail-loud on gRPC start failure; tests that exercise that path
-    patch create_hubauth_grpc_server themselves (inner patch wins).
+    Startup is fail-loud on gRPC start failure. Tests marked
+    `real_hubauth_grpc` opt out and start the real server (see
+    test_tenant_claim_and_fail_loud.py smoke tests).
     """
+    if request.node.get_closest_marker("real_hubauth_grpc"):
+        return
     import hub_api.api.grpc.hubauth_server as hubauth_server
 
     fake = MagicMock()

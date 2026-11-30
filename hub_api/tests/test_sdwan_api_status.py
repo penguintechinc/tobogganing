@@ -22,7 +22,7 @@ async def test_get_status_requires_auth(app_with_sase: Quart) -> None:
     """
     client = app_with_sase.test_client()
     response = await client.get("/api/v1/sdwan/status")
-    assert response.status_code == 403
+    assert response.status_code == 401
 
 
 @pytest.mark.asyncio

@@ -449,8 +449,8 @@ async def test_post_auth_token_cluster_auth_failed(app_with_sase: Quart) -> None
         },
     )
 
-    # Should fail with 401 (authentication failed) or 500 if cluster_manager not configured
-    assert response.status_code in (401, 500)
+    # Authentication failed -> 401
+    assert response.status_code == 401
     data = await response.get_json()
     assert "error" in data
 
@@ -666,7 +666,7 @@ async def test_get_clusters_no_auth(app_with_sase: Quart) -> None:
     response = await client.get("/api/v1/clusters/")
 
     # Should reject without auth
-    assert response.status_code in (401, 403)
+    assert response.status_code == 401
     data = await response.get_json()
     assert "error" in data
 
@@ -685,8 +685,8 @@ async def test_get_clusters_invalid_auth(app_with_sase: Quart) -> None:
         headers={"Authorization": "Bearer invalid-token"},
     )
 
-    # Should reject with 403 (tenant/scope check fails)
-    assert response.status_code in (401, 403)
+    # Unauthenticated (invalid token) -> 401
+    assert response.status_code == 401
     data = await response.get_json()
     assert "error" in data
 

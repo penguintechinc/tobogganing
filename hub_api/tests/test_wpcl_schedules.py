@@ -1,11 +1,13 @@
 """Tests for WaddlePerf client schedules API endpoints."""
+
 from __future__ import annotations
 
-import pytest
 from datetime import datetime, timezone
-from unittest.mock import AsyncMock, MagicMock, patch
-from quart import Quart
 from typing import Any
+from unittest.mock import AsyncMock, MagicMock, patch
+
+import pytest
+from quart import Quart
 
 from hub_api.modules.perftest_client.services.schedule_manager import TestScheduleDTO
 
@@ -37,9 +39,7 @@ def make_mock_schedule(
 
 
 @pytest.mark.asyncio
-async def test_create_schedule_success(
-    app_with_wpc: Quart, wpc_write_token: str
-) -> None:
+async def test_create_schedule_success(app_with_wpc: Quart, wpc_write_token: str) -> None:
     """Test successful schedule creation.
 
     Args:
@@ -86,9 +86,7 @@ async def test_create_schedule_success(
 
 
 @pytest.mark.asyncio
-async def test_create_schedule_missing_fields(
-    app_with_wpc: Quart, wpc_write_token: str
-) -> None:
+async def test_create_schedule_missing_fields(app_with_wpc: Quart, wpc_write_token: str) -> None:
     """Test schedule creation fails without required fields.
 
     Args:
@@ -134,9 +132,7 @@ async def test_create_schedule_requires_write_scope(
 
 
 @pytest.mark.asyncio
-async def test_list_schedules_success(
-    app_with_wpc: Quart, wpc_readonly_token: str
-) -> None:
+async def test_list_schedules_success(app_with_wpc: Quart, wpc_readonly_token: str) -> None:
     """Test successful schedule listing.
 
     Args:
@@ -172,9 +168,7 @@ async def test_list_schedules_success(
 
 
 @pytest.mark.asyncio
-async def test_list_schedules_with_filter(
-    app_with_wpc: Quart, wpc_readonly_token: str
-) -> None:
+async def test_list_schedules_with_filter(app_with_wpc: Quart, wpc_readonly_token: str) -> None:
     """Test schedule listing with org_unit_id filter.
 
     Args:
@@ -210,9 +204,7 @@ async def test_list_schedules_with_filter(
 
 
 @pytest.mark.asyncio
-async def test_get_schedule_success(
-    app_with_wpc: Quart, wpc_readonly_token: str
-) -> None:
+async def test_get_schedule_success(app_with_wpc: Quart, wpc_readonly_token: str) -> None:
     """Test successful schedule retrieval.
 
     Args:
@@ -243,9 +235,7 @@ async def test_get_schedule_success(
 
 
 @pytest.mark.asyncio
-async def test_get_schedule_not_found(
-    app_with_wpc: Quart, wpc_readonly_token: str
-) -> None:
+async def test_get_schedule_not_found(app_with_wpc: Quart, wpc_readonly_token: str) -> None:
     """Test schedule retrieval when not found.
 
     Args:
@@ -271,9 +261,7 @@ async def test_get_schedule_not_found(
 
 
 @pytest.mark.asyncio
-async def test_update_schedule_success(
-    app_with_wpc: Quart, wpc_write_token: str
-) -> None:
+async def test_update_schedule_success(app_with_wpc: Quart, wpc_write_token: str) -> None:
     """Test successful schedule update.
 
     Args:
@@ -308,9 +296,7 @@ async def test_update_schedule_success(
 
 
 @pytest.mark.asyncio
-async def test_delete_schedule_success(
-    app_with_wpc: Quart, wpc_write_token: str
-) -> None:
+async def test_delete_schedule_success(app_with_wpc: Quart, wpc_write_token: str) -> None:
     """Test successful schedule deletion.
 
     Args:
@@ -338,9 +324,7 @@ async def test_delete_schedule_success(
 
 
 @pytest.mark.asyncio
-async def test_delete_schedule_not_found(
-    app_with_wpc: Quart, wpc_write_token: str
-) -> None:
+async def test_delete_schedule_not_found(app_with_wpc: Quart, wpc_write_token: str) -> None:
     """Test schedule deletion when not found.
 
     Args:
@@ -366,9 +350,7 @@ async def test_delete_schedule_not_found(
 
 
 @pytest.mark.asyncio
-async def test_schedules_tenant_isolation(
-    app_with_wpc: Quart, wpc_write_token: str
-) -> None:
+async def test_schedules_tenant_isolation(app_with_wpc: Quart, wpc_write_token: str) -> None:
     """Test that schedules are scoped to tenant claim.
 
     Args:
@@ -423,4 +405,4 @@ async def test_create_schedule_missing_auth(app_with_wpc: Quart) -> None:
         },
     )
 
-    assert response.status_code == 403
+    assert response.status_code == 401

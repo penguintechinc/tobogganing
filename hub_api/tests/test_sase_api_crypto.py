@@ -616,7 +616,7 @@ async def test_wireguard_keys_generation_requires_tenant(
             },
         )
 
-        assert response.status_code == 403
+        assert response.status_code == 401
 
 
 @pytest.mark.asyncio
@@ -907,7 +907,7 @@ async def test_jwt_revoke_requires_tenant(app_with_sase: Quart) -> None:
             json={"node_id": "some-node"},
         )
 
-        assert response.status_code == 403
+        assert response.status_code == 401
 
 
 @pytest.mark.asyncio

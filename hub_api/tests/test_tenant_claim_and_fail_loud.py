@@ -15,7 +15,7 @@ import os
 import sys
 import time
 from typing import Any
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import ANY, AsyncMock, MagicMock, patch
 
 import pytest
 from quart import Quart
@@ -271,3 +271,133 @@ def test_db_import_failure_raises() -> None:
                 importlib.import_module("hub_api.db")
     finally:
         sys.modules["hub_api.db"] = saved
+
+
+def _lifespan_app(mock_db: MagicMock) -> Quart:
+    """Build a create_app() instance with the DAL mocked (gRPC NOT stubbed)."""
+    import hub_api.app as app_module
+    import hub_api.db
+    from hub_api.tests.test_app_extra import _test_config
+
+    with patch("hub_api.db.init_dal"), patch.object(hub_api.db, "get_db", return_value=mock_db):
+        return app_module.create_app(_test_config())
+
+
+@pytest.mark.real_hubauth_grpc
+@pytest.mark.smoke
+@pytest.mark.asyncio
+async def test_real_hubauth_grpc_server_starts_on_port_0(mock_db: MagicMock) -> None:
+    """Un-stubbed: startup binds the real hubauth gRPC server (port 0) and stops it."""
+    import hub_api.app as app_module
+
+    app = _lifespan_app(mock_db)
+    env = {"HUBAUTH_GRPC_PORT": "0", "HUBAUTH_GRPC_INSECURE": "1"}
+    with patch.dict(os.environ, env), patch.object(app_module, "get_db", lambda: mock_db):
+        async with app.test_app():
+            server = getattr(app, "hubauth_grpc_server", None)
+            assert server is not None
+            assert not isinstance(server, MagicMock)
+
+
+@pytest.mark.real_hubauth_grpc
+@pytest.mark.asyncio
+async def test_real_hubauth_grpc_tls_misconfig_aborts_startup(mock_db: MagicMock) -> None:
+    """Un-stubbed: TLS on without cert/key paths -> real failure aborts startup."""
+    from quart.testing.app import LifespanError
+
+    import hub_api.app as app_module
+
+    app = _lifespan_app(mock_db)
+    env = {"HUBAUTH_GRPC_PORT": "0", "HUBAUTH_GRPC_INSECURE": "0"}
+    with patch.dict(os.environ, env), patch.object(app_module, "get_db", lambda: mock_db):
+        for k in ("HUBAUTH_GRPC_TLS_CERT_PATH", "HUBAUTH_GRPC_TLS_KEY_PATH"):
+            os.environ.pop(k, None)
+        with pytest.raises(LifespanError, match="hubauth gRPC server failed"):
+            async with app.test_app():
+                pass
+
+
+@pytest.mark.asyncio
+async def test_resolve_tenant_for_api_key_uses_key_record() -> None:
+    """ClientRegistry.resolve_tenant_for_api_key returns the stored tenant, None if unknown."""
+    from hub_api.modules.sdwan.orchestrator.client_registry import ClientRegistry
+
+    def fake_db(row: Any) -> MagicMock:
+        db = MagicMock()
+        rowset = MagicMock()
+        rowset.first.return_value = row
+        db.return_value.select = AsyncMock(return_value=rowset)
+        return db
+
+    assert (
+        await ClientRegistry.resolve_tenant_for_api_key(fake_db(MagicMock(tenant="acme")), "k")
+        == "acme"
+    )
+    assert await ClientRegistry.resolve_tenant_for_api_key(fake_db(None), "k") is None
+    assert await ClientRegistry.resolve_tenant_for_api_key(fake_db(None), "") is None
+
+
+@pytest.mark.parametrize(
+    ("resolved", "authed_id", "status"),
+    [
+        ("acme", "c1", 200),  # non-default tenant key works
+        (None, "c1", 401),  # unknown key: no "default" fallback
+        ("tenant-b", "other", 401),  # another tenant's key cannot read c1
+    ],
+)
+@pytest.mark.asyncio
+async def test_client_config_scopes_to_key_tenant(
+    app_with_sase: Quart, resolved: str | None, authed_id: str, status: int
+) -> None:
+    """Client routes scope to the API key's tenant, never "default"."""
+    from datetime import datetime, timezone
+
+    from hub_api.modules.sdwan.orchestrator.client_registry import Client
+
+    now = datetime.now(timezone.utc)
+    with (
+        patch(
+            "hub_api.modules.sdwan.api.clients._resolve_key_tenant",
+            AsyncMock(return_value=resolved),
+        ),
+        patch("hub_api.modules.sdwan.api.clients.ClientRegistry") as reg_cls,
+        patch("hub_api.modules.sdwan.api.clients.ClusterManager") as cm_cls,
+    ):
+        reg = AsyncMock()
+        reg_cls.return_value = reg
+        reg.authenticate_client = AsyncMock(
+            return_value=Client(
+                id=authed_id,
+                name="n",
+                type="docker",
+                cluster_id="k1",
+                api_key_hash="h",
+                public_key="pk",
+                ip_address="10.0.0.2",
+                status="active",
+                created_at=now,
+                last_seen=now,
+                tenant=resolved or "x",
+                metadata={},
+            )
+        )
+        cm = AsyncMock()
+        cm_cls.return_value = cm
+        cm.get_cluster = AsyncMock(
+            return_value=MagicMock(
+                id="k1",
+                name="k",
+                region="r",
+                datacenter="d",
+                headend_url="https://h",
+                status="active",
+            )
+        )
+        resp = await app_with_sase.test_client().get(
+            "/api/v1/sdwan/clients/c1/config", headers={"Authorization": "Bearer key"}
+        )
+    assert resp.status_code == status, await resp.get_data(as_text=True)
+    if resolved:
+        reg_cls.assert_called_with(ANY, resolved)
+    else:
+        reg_cls.assert_not_called()

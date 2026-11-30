@@ -6,6 +6,23 @@ All notable changes to Tobogganing will be documented in this file. New releases
 
 ## 📦 v1.2.0 - "Module Integration & Security Hardening" (TBD - Release Branch Accumulation)
 
+### ⚠️ Upgrade: Breaking — tenant claim required on every token
+
+Every token must now carry a non-empty `tenant` claim. Nothing falls back to a `"default"` tenant anymore.
+
+- **Static tokens are rejected (401):** `HEADEND_API_TOKEN` and `ENROLLMENT_BOOTSTRAP_TOKEN` carry no tenant. They are now rejected even while the `tobogganing.core.machine_jwt_required` flag is OFF.
+- Token issuance (`/api/v1/auth/token`, `/api/v1/jwt/token`) takes the tenant only from the authenticated cluster or client record. If that record has no tenant, the request gets 401.
+- A refresh token without a tenant gets 401. Client API-key routes (`/api/v1/sdwan/clients/<id>/...`) take the tenant from the stored key record.
+- `require_tenant` and `require_scope` return **401** when the token is missing or invalid, or has no tenant claim. They return **403** when a scope is missing or the tenant does not match.
+- hub-api **fails startup** if the hubauth gRPC server cannot start, or if `penguin_dal` cannot be imported. Previously these failures were silent.
+
+**Upgrade steps (do these before upgrading hub-api):**
+1. Make sure every cluster and client record has a non-empty `tenant`.
+2. Switch each headend, client, and DNS node from static tokens to machine JWTs. Each node calls `POST /api/v1/auth/token` with `{node_id, node_type, api_key}`, uses the returned `access_token`, and rotates it through `POST /api/v1/auth/refresh`.
+3. Remove `HEADEND_API_TOKEN` and `ENROLLMENT_BOOTSTRAP_TOKEN` from node and hub configuration.
+4. Set `HUBAUTH_GRPC_TLS_CERT_PATH` and `HUBAUTH_GRPC_TLS_KEY_PATH`. Development only: `HUBAUTH_GRPC_INSECURE=1` lets the gRPC server start without TLS.
+5. Upgrade hub-api, then check that `/health` and `/ready` respond and that each node logs a successful token fetch.
+
 ### 🎯 Major Features
 
 **Module Merges**

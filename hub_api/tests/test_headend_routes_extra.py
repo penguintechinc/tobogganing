@@ -675,11 +675,11 @@ class TestListClustersFlat:
     """Tests for GET /clusters/."""
 
     @pytest.mark.asyncio
-    async def test_no_claims_returns_403(self, app: Quart) -> None:
+    async def test_no_claims_returns_401(self, app: Quart) -> None:
         """Returns 403 without a valid Bearer token (require_tenant enforces this)."""
         client = app.test_client()
         resp = await client.get("/api/v1/clusters/")
-        assert resp.status_code == 403
+        assert resp.status_code == 401
 
     @pytest.mark.asyncio
     async def test_success(self, app_with_headend: Quart, mock_db: MagicMock) -> None:

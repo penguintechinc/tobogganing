@@ -1,24 +1,23 @@
 """Tests for C2C endpoints API using real penguin-dal."""
+
 from __future__ import annotations
 
 from datetime import datetime, timezone
 from typing import Any
+from unittest.mock import MagicMock, patch
 
 import pytest
 import pytest_asyncio
+from penguin_dal import AsyncDB
 from quart import Quart
-from unittest.mock import patch, MagicMock
 
 from hub_api.auth.jwt import encode_access_token
 from hub_api.crypto import InAppKeyProvider, generate_rsa_key_pair
 from hub_api.registry import ModuleContext
-from penguin_dal import AsyncDB
 
 
 @pytest_asyncio.fixture
-async def app_with_c2c_realdal(
-    app_with_c2c: Quart, real_dal: AsyncDB, monkeypatch: Any
-) -> Quart:
+async def app_with_c2c_realdal(app_with_c2c: Quart, real_dal: AsyncDB, monkeypatch: Any) -> Quart:
     """Create test app with C2C module using real_dal fixture.
 
     Reuses app_with_c2c which has auth + module wiring already set up,
@@ -30,15 +29,19 @@ async def app_with_c2c_realdal(
     monkeypatch.setattr("hub_api.db.get_db", get_db_func)
 
     import hub_api.app
+
     monkeypatch.setattr(hub_api.app, "get_db", get_db_func)
 
     import hub_api.modules.perftest_c2c.api.endpoints
+
     monkeypatch.setattr(hub_api.modules.perftest_c2c.api.endpoints, "get_db", get_db_func)
 
     import hub_api.modules.perftest_c2c.api.runs
+
     monkeypatch.setattr(hub_api.modules.perftest_c2c.api.runs, "get_db", get_db_func)
 
     import hub_api.modules.perftest_c2c.api.matrix
+
     monkeypatch.setattr(hub_api.modules.perftest_c2c.api.matrix, "get_db", get_db_func)
 
     app_with_c2c.db = real_dal
@@ -175,7 +178,7 @@ async def test_create_endpoint_readonly_forbidden(
 
 
 @pytest.mark.asyncio
-async def test_create_endpoint_no_token_forbidden(
+async def test_create_endpoint_no_token_unauthorized(
     app_with_c2c_realdal: Quart,
 ) -> None:
     """Test that missing token returns 403."""
@@ -191,7 +194,7 @@ async def test_create_endpoint_no_token_forbidden(
         },
     )
 
-    assert response.status_code == 403
+    assert response.status_code == 401
 
 
 # ============================================================================

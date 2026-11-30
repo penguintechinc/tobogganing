@@ -26,7 +26,6 @@ from quart import Response, current_app, g, jsonify, request
 
 from hub_api.auth.jwt import decode_token
 from hub_api.cache.client import CacheUnavailable
-from hub_api.flags import feature_enabled
 
 logger = structlog.get_logger()
 
@@ -216,7 +215,7 @@ def csrf_token_valid() -> bool:
 def require_tenant(func: Callable[..., Any]) -> Callable[..., Any]:
     """Decorator to require a valid tenant claim.
 
-    Runs first, before any scope checks. Returns 403 if tenant claim is missing
+    Runs first, before any scope checks. Returns 401 if the token or tenant claim is missing
     or the token is invalid.
 
     Args:
@@ -232,11 +231,11 @@ def require_tenant(func: Callable[..., Any]) -> Callable[..., Any]:
         token_valid = await _validate_and_store_token()
 
         if not token_valid:
-            return jsonify({"error": "Unauthorized: missing or invalid token"}), 403
+            return jsonify({"error": "Unauthorized: missing or invalid token"}), 401
 
         claims = current_claims()
         if not claims:
-            return jsonify({"error": "Unauthorized: invalid token"}), 403
+            return jsonify({"error": "Unauthorized: invalid token"}), 401
 
         # Verify tenant claim is present
         if not claims.get("tenant"):
@@ -256,7 +255,7 @@ def require_tenant(func: Callable[..., Any]) -> Callable[..., Any]:
 def require_scope(*required_scopes: str) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
     """Decorator to require specific scopes.
 
-    Returns 403 unless token's scope set satisfies all required scopes.
+    Returns 401 if unauthenticated (no token or tenant claim), 403 unless token's scope set satisfies all required scopes.
     Checks scopes only, never branches on role names.
 
     Supports wildcard matching:
@@ -280,11 +279,11 @@ def require_scope(*required_scopes: str) -> Callable[[Callable[..., Any]], Calla
             token_valid = await _validate_and_store_token()
 
             if not token_valid:
-                return jsonify({"error": "Unauthorized: missing or invalid token"}), 403
+                return jsonify({"error": "Unauthorized: missing or invalid token"}), 401
 
             claims = current_claims()
             if not claims:
-                return jsonify({"error": "Unauthorized: invalid token"}), 403
+                return jsonify({"error": "Unauthorized: invalid token"}), 401
 
             # Verify tenant claim is present (tenant-first)
             if not claims.get("tenant"):
@@ -608,11 +607,6 @@ def _verify_bootstrap_token(token: str | None) -> bool:
     return hmac.compare_digest(token, expected)
 
 
-# Per-token scope allowlists for legacy tokens (least privilege enforcement)
-HEADEND_TOKEN_SCOPES = frozenset({"firewall:read", "wireguard:read", "ports:read", "metrics:write"})
-BOOTSTRAP_TOKEN_SCOPES = frozenset({"certs:issue"})
-
-
 async def _extract_machine_identity(
     token: str,
     *required_scopes: str,
@@ -673,9 +667,9 @@ def require_machine_jwt(
 ) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
     """Decorator to require machine-JWT with specific scopes.
 
-    Supports dual-accept: when flag `tobogganing.core.machine_jwt_required` is OFF,
-    accepts either a valid machine-JWT OR legacy static tokens (headend/bootstrap).
-    When flag is ON, requires machine-JWT only.
+    Requires a tenant-bound machine-JWT. Legacy static tokens (headend/bootstrap)
+    carry no tenant claim and are always rejected with 401, regardless of the
+    `tobogganing.core.machine_jwt_required` flag.
 
     Sets g.machine_tenant and g.machine_sub on success.
 
@@ -712,59 +706,16 @@ def require_machine_jwt(
                 )
                 return await func(*args, **kwargs)
 
-            # Machine-JWT failed; check flag for legacy fallback
-            flag_on = feature_enabled("tobogganing.core", "machine_jwt_required")
+            # Machine-JWT failed. Legacy static tokens (HEADEND_API_TOKEN /
+            # ENROLLMENT_BOOTSTRAP_TOKEN) carry no tenant claim, so they are
+            # rejected regardless of the machine_jwt_required flag — no
+            # "default" tenant fallback and no scope evaluation for them.
+            if _verify_headend_token(token) or _verify_bootstrap_token(token):
+                logger.warning("legacy_token_rejected_missing_tenant", scopes=required_scopes)
+                return jsonify({"error": "Unauthorized: missing tenant claim"}), 401
 
-            if not flag_on:
-                # Dual-accept: try legacy static tokens with per-token allowlists
-                allowed_scopes = None
-                if _verify_headend_token(token):
-                    allowed_scopes = HEADEND_TOKEN_SCOPES
-                elif _verify_bootstrap_token(token):
-                    allowed_scopes = BOOTSTRAP_TOKEN_SCOPES
-                else:
-                    # No valid legacy token
-                    logger.warning(
-                        "machine_jwt_auth_failed_flag_off",
-                        error=error,
-                        scopes=required_scopes,
-                    )
-                    return jsonify({"error": "Unauthorized: invalid token"}), 401
-
-                # Enforce required scopes against token's allowlist (least privilege)
-                required_scope_set = set(required_scopes)
-                if not required_scope_set.issubset(allowed_scopes):
-                    logger.warning(
-                        "legacy_token_insufficient_scope",
-                        required=required_scopes,
-                        allowed=list(allowed_scopes),
-                    )
-                    return (
-                        jsonify({"error": "Forbidden: insufficient scope for legacy token"}),
-                        403,
-                    )
-
-                # Legacy static tokens carry no tenant claim; every token MUST
-                # carry tenant, so they are rejected (no "default" fallback).
-                logger.warning(
-                    "legacy_token_rejected_missing_tenant",
-                    scopes=required_scopes,
-                )
-                return (
-                    jsonify({"error": "Unauthorized: missing tenant claim"}),
-                    401,
-                )
-            else:
-                # Flag ON: machine-JWT required, legacy disabled
-                logger.warning(
-                    "machine_jwt_required_flag_on",
-                    error=error,
-                    scopes=required_scopes,
-                )
-                return (
-                    jsonify({"error": "Unauthorized: machine-JWT required"}),
-                    401,
-                )
+            logger.warning("machine_jwt_auth_failed", error=error, scopes=required_scopes)
+            return jsonify({"error": "Unauthorized: invalid token"}), 401
 
         return wrapper
 

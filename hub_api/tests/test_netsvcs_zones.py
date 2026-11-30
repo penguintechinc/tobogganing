@@ -1,4 +1,5 @@
 """Tests for netsvcs DNS zones API endpoints."""
+
 from __future__ import annotations
 
 from datetime import datetime, timezone
@@ -10,9 +11,9 @@ import pytest_asyncio
 from quart import Quart
 
 from hub_api.modules.netsvcs.managers.zone_manager import (
-    ZoneManager,
-    DNSZoneRecord,
     DNSRecordRecord,
+    DNSZoneRecord,
+    ZoneManager,
 )
 
 
@@ -112,13 +113,11 @@ async def test_list_zones_without_token(app_with_netsvcs: Quart) -> None:
 
     response = await client.get("/api/v1/netsvcs/zones")
 
-    assert response.status_code == 403
+    assert response.status_code == 401
 
 
 @pytest.mark.asyncio
-async def test_list_zones_with_token(
-    app_with_netsvcs: Quart, tenant_a_token: str
-) -> None:
+async def test_list_zones_with_token(app_with_netsvcs: Quart, tenant_a_token: str) -> None:
     """Test list zones returns tenant-scoped results.
 
     Args:
@@ -158,9 +157,7 @@ async def test_list_zones_with_token(
 
 
 @pytest.mark.asyncio
-async def test_create_zone_with_token(
-    app_with_netsvcs: Quart, tenant_a_token: str
-) -> None:
+async def test_create_zone_with_token(app_with_netsvcs: Quart, tenant_a_token: str) -> None:
     """Test create zone returns successfully with proper version bump.
 
     Args:
@@ -169,8 +166,10 @@ async def test_create_zone_with_token(
     """
     client = app_with_netsvcs.test_client()
 
-    with patch("hub_api.modules.netsvcs.api.zones.ZoneManager") as mock_zone_manager, \
-         patch("hub_api.modules.netsvcs.api.zones.ConfigService") as mock_config_service:
+    with (
+        patch("hub_api.modules.netsvcs.api.zones.ZoneManager") as mock_zone_manager,
+        patch("hub_api.modules.netsvcs.api.zones.ConfigService") as mock_config_service,
+    ):
         mock_mgr = AsyncMock()
         mock_zone_manager.return_value = mock_mgr
 
@@ -276,9 +275,7 @@ async def test_create_duplicate_zone_name_rejected(
 
 
 @pytest.mark.asyncio
-async def test_list_records_for_zone(
-    app_with_netsvcs: Quart, tenant_a_token: str
-) -> None:
+async def test_list_records_for_zone(app_with_netsvcs: Quart, tenant_a_token: str) -> None:
     """Test list records returns zone's records.
 
     Args:
@@ -335,9 +332,7 @@ async def test_list_records_for_zone(
 
 
 @pytest.mark.asyncio
-async def test_create_record_bumps_version(
-    app_with_netsvcs: Quart, tenant_a_token: str
-) -> None:
+async def test_create_record_bumps_version(app_with_netsvcs: Quart, tenant_a_token: str) -> None:
     """Test creating a record bumps config version.
 
     Args:
@@ -346,8 +341,10 @@ async def test_create_record_bumps_version(
     """
     client = app_with_netsvcs.test_client()
 
-    with patch("hub_api.modules.netsvcs.api.zones.ZoneManager") as mock_zone_manager, \
-         patch("hub_api.modules.netsvcs.api.zones.ConfigService") as mock_config_service:
+    with (
+        patch("hub_api.modules.netsvcs.api.zones.ZoneManager") as mock_zone_manager,
+        patch("hub_api.modules.netsvcs.api.zones.ConfigService") as mock_config_service,
+    ):
         mock_mgr = AsyncMock()
         mock_zone_manager.return_value = mock_mgr
 
@@ -402,9 +399,7 @@ async def test_create_record_bumps_version(
 
 
 @pytest.mark.asyncio
-async def test_delete_zone_bumps_version(
-    app_with_netsvcs: Quart, tenant_a_token: str
-) -> None:
+async def test_delete_zone_bumps_version(app_with_netsvcs: Quart, tenant_a_token: str) -> None:
     """Test deleting a zone bumps config version.
 
     Args:
@@ -413,8 +408,10 @@ async def test_delete_zone_bumps_version(
     """
     client = app_with_netsvcs.test_client()
 
-    with patch("hub_api.modules.netsvcs.api.zones.ZoneManager") as mock_zone_manager, \
-         patch("hub_api.modules.netsvcs.api.zones.ConfigService") as mock_config_service:
+    with (
+        patch("hub_api.modules.netsvcs.api.zones.ZoneManager") as mock_zone_manager,
+        patch("hub_api.modules.netsvcs.api.zones.ConfigService") as mock_config_service,
+    ):
         mock_mgr = AsyncMock()
         mock_zone_manager.return_value = mock_mgr
 

@@ -71,6 +71,16 @@ def _cluster_obj(**overrides: Any) -> Cluster:
 # --- POST /clients (register_client) ----------------------------------------
 
 
+@pytest.fixture(autouse=True)
+def _key_tenant_default(request: pytest.FixtureRequest) -> Any:
+    """Resolve every client API key to tenant "default" (registry is mocked here)."""
+    from unittest.mock import AsyncMock as _AM
+    from unittest.mock import patch as _p
+
+    with _p("hub_api.modules.sdwan.api.clients._resolve_key_tenant", _AM(return_value="default")):
+        yield
+
+
 @pytest.mark.asyncio
 async def test_register_client_missing_field(app_with_sase: Quart, bootstrap_token: str) -> None:
     """Missing required field returns 400."""

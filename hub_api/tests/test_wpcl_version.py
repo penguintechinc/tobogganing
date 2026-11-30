@@ -1,12 +1,13 @@
 """Tests for WaddlePerf client version API endpoint."""
+
 from __future__ import annotations
 
-import pytest
 from datetime import datetime, timezone
-from unittest.mock import patch
-from quart import Quart
 from typing import Any
+from unittest.mock import patch
 
+import pytest
+from quart import Quart
 
 # Use fixtures from conftest: app_with_wpc, wpc_readonly_token
 
@@ -65,9 +66,7 @@ async def test_get_version_returns_configured_values(
 
 
 @pytest.mark.asyncio
-async def test_get_version_default_values(
-    app_with_wpc: Quart, wpc_readonly_token: str
-) -> None:
+async def test_get_version_default_values(app_with_wpc: Quart, wpc_readonly_token: str) -> None:
     """Test that version endpoint returns sensible defaults.
 
     Args:
@@ -104,7 +103,7 @@ async def test_get_version_requires_tenant(app_with_wpc: Quart) -> None:
 
     response = await client.get("/api/v1/perftest_client/version")
 
-    assert response.status_code == 403
+    assert response.status_code == 401
 
 
 @pytest.mark.asyncio
@@ -121,13 +120,11 @@ async def test_get_version_requires_valid_token(app_with_wpc: Quart) -> None:
         headers={"Authorization": "Bearer invalid-token"},
     )
 
-    assert response.status_code == 403
+    assert response.status_code == 401
 
 
 @pytest.mark.asyncio
-async def test_get_version_meta_timestamp(
-    app_with_wpc: Quart, wpc_readonly_token: str
-) -> None:
+async def test_get_version_meta_timestamp(app_with_wpc: Quart, wpc_readonly_token: str) -> None:
     """Test that version response includes meta with timestamp.
 
     Args:
@@ -154,9 +151,7 @@ async def test_get_version_meta_timestamp(
 
 
 @pytest.mark.asyncio
-async def test_get_version_is_flag_gated(
-    app_with_wpc: Quart, wpc_readonly_token: str
-) -> None:
+async def test_get_version_is_flag_gated(app_with_wpc: Quart, wpc_readonly_token: str) -> None:
     """Test that version endpoint is gated behind feature flag.
 
     Args:
@@ -173,6 +168,7 @@ async def test_get_version_is_flag_gated(
             def decorator(func):
                 # Still call the function, but verify it was decorated
                 return func
+
             return decorator
 
         mock_require_feature.side_effect = mock_decorator
@@ -223,4 +219,4 @@ async def test_get_version_malformed_auth_header(
         headers={"Authorization": "NotBearer token123"},
     )
 
-    assert response.status_code == 403
+    assert response.status_code == 401

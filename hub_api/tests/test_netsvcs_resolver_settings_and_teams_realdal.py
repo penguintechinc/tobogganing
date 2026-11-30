@@ -150,7 +150,7 @@ async def test_scope_enforced(rapp: Quart) -> None:
     ro = await _token(rapp, f"t-{uuid4()}", scope="dns:read")
     assert (await c.get(URL, headers=ro)).status_code == 200
     assert (await c.put(URL, headers=ro, json={"cache_ttl": 5})).status_code == 403
-    assert (await c.get(URL)).status_code in (401, 403)
+    assert (await c.get(URL)).status_code == 401
 
 
 @pytest.mark.asyncio

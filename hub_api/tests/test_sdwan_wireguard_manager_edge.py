@@ -83,7 +83,7 @@ async def test_generate_wireguard_keys_exhausted_raises(
         wg_manager._ip_allocations[f"blocker2-{attempt}"] = ip
 
     with pytest.raises(RuntimeError, match="Failed to allocate collision-free IP"):
-        await wg_manager.generate_wireguard_keys(target_node, "client")
+        await wg_manager.generate_wireguard_keys(target_node, "client", tenant_id="t1")
 
 
 @pytest.mark.asyncio

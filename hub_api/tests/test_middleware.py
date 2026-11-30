@@ -59,7 +59,7 @@ class TestRequireTenant:
                 headers={},
             ):
                 response = await handler()
-                assert response[1] == 403
+                assert response[1] == 401
 
     @pytest.mark.asyncio
     async def test_require_tenant_invalid_token(self, app_with_auth: Quart) -> None:
@@ -76,7 +76,7 @@ class TestRequireTenant:
                 headers={"Authorization": "Bearer invalid.token.here"},
             ):
                 response = await handler()
-                assert response[1] == 403
+                assert response[1] == 401
 
     @pytest.mark.asyncio
     async def test_require_tenant_missing_tenant_claim(self, app_with_auth: Quart) -> None:
@@ -117,7 +117,7 @@ class TestRequireTenant:
                 headers={"Authorization": f"Bearer {token}"},
             ):
                 response = await handler()
-                assert response[1] == 403
+                assert response[1] == 401
 
     @pytest.mark.asyncio
     async def test_require_tenant_valid_token(self, app_with_auth: Quart) -> None:
@@ -166,7 +166,7 @@ class TestRequireScope:
                 headers={},
             ):
                 response = await handler()
-                assert response[1] == 403
+                assert response[1] == 401
 
     @pytest.mark.asyncio
     async def test_require_scope_insufficient_scope(self, app_with_auth: Quart) -> None:
@@ -283,7 +283,7 @@ class TestRequireScope:
                 assert response[1] == 403
 
     @pytest.mark.asyncio
-    async def test_require_scope_tenant_missing_returns_403(self, app_with_auth: Quart) -> None:
+    async def test_require_scope_tenant_missing_returns_401(self, app_with_auth: Quart) -> None:
         """Test that require_scope still checks tenant first (tenant-first rule)."""
         provider = app_with_auth.config["KEY_PROVIDER"]
 
@@ -319,7 +319,7 @@ class TestRequireScope:
             ):
                 response = await handler()
                 # Should return 403 for missing tenant, not 500
-                assert response[1] == 403
+                assert response[1] == 401
 
     @pytest.mark.asyncio
     async def test_require_scope_wildcard_action_satisfies(self, app_with_auth: Quart) -> None:
@@ -576,7 +576,7 @@ class TestAudIssEnforcement:
                 headers={"Authorization": f"Bearer {token}"},
             ):
                 response = await handler()
-                assert response[1] == 403
+                assert response[1] == 401
 
     @pytest.mark.asyncio
     async def test_wrong_iss_rejected(self, app_with_auth: Quart) -> None:
@@ -603,7 +603,7 @@ class TestAudIssEnforcement:
                 headers={"Authorization": f"Bearer {token}"},
             ):
                 response = await handler()
-                assert response[1] == 403
+                assert response[1] == 401
 
     @pytest.mark.asyncio
     async def test_correct_aud_iss_accepted(self, app_with_auth: Quart) -> None:
