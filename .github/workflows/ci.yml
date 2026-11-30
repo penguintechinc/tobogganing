@@ -4,9 +4,13 @@ on:
   push:
     branches: [ main, develop ]
   pull_request:
-    branches: [ main ]
+    # NO top-level paths: filter (required-check stall); scoping is job-level via `changes`.
+    branches: [ main, 'release/**' ]
   release:
     types: [ published ]
+
+permissions:
+  contents: read
 
 env:
   REGISTRY: ghcr.io
@@ -17,15 +21,76 @@ env:
   NODE_VERSION: '18'
 
 jobs:
+  # Scope detection for release-bound PRs. PR -> main, push, release => everything runs.
+  changes:
+    runs-on: ${{ fromJSON((github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/') || github.event_name == 'release' || github.base_ref == 'main' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository)) && '"ubuntu-24.04"' || '{"group":"dal2alpha"}') }}
+    outputs:
+      python: ${{ steps.f.outputs.python }}
+      go: ${{ steps.f.outputs.go }}
+      node_agent: ${{ steps.f.outputs.node_agent }}
+      testserver_rs: ${{ steps.f.outputs.testserver_rs }}
+      hub_router_rs: ${{ steps.f.outputs.hub_router_rs }}
+      netsvcs_dns: ${{ steps.f.outputs.netsvcs_dns }}
+      portal: ${{ steps.f.outputs.portal }}
+      docker: ${{ steps.f.outputs.docker }}
+      scan: ${{ steps.f.outputs.scan }}
+    steps:
+    - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5  # v4
+      with:
+        fetch-depth: 0
+        persist-credentials: false
+
+    - id: f
+      env:
+        EVENT: ${{ github.event_name }}
+        BASE_REF: ${{ github.base_ref }}
+        BASE_SHA: ${{ github.event.pull_request.base.sha }}
+      run: |
+        set -euo pipefail
+        emit() { echo "$1=$2" >> "$GITHUB_OUTPUT"; }
+        keys="python go node_agent testserver_rs hub_router_rs netsvcs_dns portal docker scan"
+        if [ "$EVENT" != "pull_request" ] || [ "$BASE_REF" = "main" ] || [ -z "$BASE_SHA" ]; then
+          echo "full scope (event=$EVENT base=$BASE_REF)"
+          for k in $keys; do emit "$k" true; done
+          exit 0
+        fi
+        changed="$(git diff --name-only "$BASE_SHA" "$GITHUB_SHA")"
+        n="$(printf '%s\n' "$changed" | grep -c . || true)"
+        echo "changed files examined: $n"
+        [ "$n" -gt 0 ] || { echo "zero changed files examined"; exit 1; }
+        if printf '%s\n' "$changed" | grep -Eq '^(\.github/workflows/ci\.yml|Makefile)$|^scripts/'; then
+          echo "shared CI/build files changed => everything"
+          for k in $keys; do emit "$k" true; done
+          exit 0
+        fi
+        match() {
+          if printf '%s\n' "$changed" | grep -Eq "$2"; then emit "$1" true; echo "$1=true"; else emit "$1" false; echo "$1=false"; fi
+        }
+        match python        '^(hub_api|libs|shared)/|^(pyproject\.toml|pytest\.ini)$|requirements.*\.txt$|uv\.lock$'
+        match go            '^services/hub-router/'
+        match node_agent    '^(agents/node-agent|libs|proto)/'
+        match testserver_rs '^(engines/testserver-rs|proto)/'
+        match hub_router_rs '^(services/hub-router-rs|libs|proto)/'
+        match netsvcs_dns   '^engines/netsvcs-dns/'
+        match portal        '^portal/'
+        match docker        '(^|/)Dockerfile|\.dockerignore$|^(hub_api|services/hub-router|shared|libs)/'
+        # security scans run on any change that is not docs-only
+        if printf '%s\n' "$changed" | grep -Ev '\.md$|^docs/|^docs-website/' | grep -q .; then emit scan true; else emit scan false; fi
+
   # Test Manager Service (Python)
   test-manager:
-    runs-on: ubuntu-24.04
+    needs: changes
+    if: needs.changes.outputs.python == 'true' || github.base_ref == 'main'
+    # Runner routing: main/tags/release/base-main/fork PR => hosted; else group dal2alpha (no hosted fallback).
+    runs-on: ${{ fromJSON((github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/') || github.event_name == 'release' || github.base_ref == 'main' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository)) && '"ubuntu-24.04"' || '{"group":"dal2alpha"}') }}
     strategy:
       matrix:
         python-version: [3.13]
 
     steps:
     - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5  # v4
+      with:
+        persist-credentials: false
 
     - name: Set up Python ${{ matrix.python-version }}
       uses: actions/setup-python@7f4fc3e22c37d6ff65e88745f38bd3157c663f7c  # v4
@@ -80,13 +145,18 @@ jobs:
 
   # Test Headend Server (Go)
   test-headend:
-    runs-on: ubuntu-24.04
+    needs: changes
+    if: needs.changes.outputs.go == 'true' || github.base_ref == 'main'
+    # Runner routing: main/tags/release/base-main/fork PR => hosted; else group dal2alpha (no hosted fallback).
+    runs-on: ${{ fromJSON((github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/') || github.event_name == 'release' || github.base_ref == 'main' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository)) && '"ubuntu-24.04"' || '{"group":"dal2alpha"}') }}
     strategy:
       matrix:
         go-version: [1.24]
 
     steps:
     - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5  # v4
+      with:
+        persist-credentials: false
 
     - name: Set up Go ${{ matrix.go-version }}
       uses: actions/setup-go@7b8cf10d4e4a01d4992d18a89f4d7dc5a3e6d6f4  # v4
@@ -128,10 +198,15 @@ jobs:
 
   # Test Node Agent (Rust)
   test-node-agent:
-    runs-on: ubuntu-24.04
+    needs: changes
+    if: needs.changes.outputs.node_agent == 'true' || github.base_ref == 'main'
+    # Runner routing: main/tags/release/base-main/fork PR => hosted; else group dal2alpha (no hosted fallback).
+    runs-on: ${{ fromJSON((github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/') || github.event_name == 'release' || github.base_ref == 'main' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository)) && '"ubuntu-24.04"' || '{"group":"dal2alpha"}') }}
 
     steps:
     - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5  # v4
+      with:
+        persist-credentials: false
 
     - name: Set up Rust toolchain
       uses: dtolnay/rust-toolchain@6c977a6ca4077a0ceb28ffbe03f59d46e9ac8772  # master (2026-08)
@@ -173,10 +248,15 @@ jobs:
 
   # Test testserver-rs (Rust) — WaddlePerf diagnostic probe target
   test-testserver-rs:
-    runs-on: ubuntu-24.04
+    needs: changes
+    if: needs.changes.outputs.testserver_rs == 'true' || github.base_ref == 'main'
+    # Runner routing: main/tags/release/base-main/fork PR => hosted; else group dal2alpha (no hosted fallback).
+    runs-on: ${{ fromJSON((github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/') || github.event_name == 'release' || github.base_ref == 'main' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository)) && '"ubuntu-24.04"' || '{"group":"dal2alpha"}') }}
 
     steps:
     - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5  # v4
+      with:
+        persist-credentials: false
 
     - name: Set up Rust toolchain
       uses: dtolnay/rust-toolchain@6c977a6ca4077a0ceb28ffbe03f59d46e9ac8772  # master (2026-08)
@@ -236,10 +316,15 @@ jobs:
   # Test hub-router-rs (Rust) — Go→Rust hub-router port, inbound JWT-verify
   # middleware increment
   test-hub-router-rs:
-    runs-on: ubuntu-24.04
+    needs: changes
+    if: needs.changes.outputs.hub_router_rs == 'true' || github.base_ref == 'main'
+    # Runner routing: main/tags/release/base-main/fork PR => hosted; else group dal2alpha (no hosted fallback).
+    runs-on: ${{ fromJSON((github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/') || github.event_name == 'release' || github.base_ref == 'main' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository)) && '"ubuntu-24.04"' || '{"group":"dal2alpha"}') }}
 
     steps:
     - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5  # v4
+      with:
+        persist-credentials: false
 
     - name: Set up Rust toolchain
       uses: dtolnay/rust-toolchain@6c977a6ca4077a0ceb28ffbe03f59d46e9ac8772  # master (2026-08)
@@ -294,10 +379,15 @@ jobs:
 
   # Test netsvcs-dns (Python)
   test-netsvcs-dns:
-    runs-on: ubuntu-24.04
+    needs: changes
+    if: needs.changes.outputs.netsvcs_dns == 'true' || github.base_ref == 'main'
+    # Runner routing: main/tags/release/base-main/fork PR => hosted; else group dal2alpha (no hosted fallback).
+    runs-on: ${{ fromJSON((github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/') || github.event_name == 'release' || github.base_ref == 'main' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository)) && '"ubuntu-24.04"' || '{"group":"dal2alpha"}') }}
 
     steps:
     - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5  # v4
+      with:
+        persist-credentials: false
 
     - name: Set up Python ${{ env.PYTHON_VERSION }}
       uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5
@@ -333,10 +423,15 @@ jobs:
 
   # Test Portal E2E (Playwright)
   test-portal-e2e:
-    runs-on: ubuntu-24.04
+    needs: changes
+    if: needs.changes.outputs.portal == 'true' || github.base_ref == 'main'
+    # Runner routing: main/tags/release/base-main/fork PR => hosted; else group dal2alpha (no hosted fallback).
+    runs-on: ${{ fromJSON((github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/') || github.event_name == 'release' || github.base_ref == 'main' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository)) && '"ubuntu-24.04"' || '{"group":"dal2alpha"}') }}
 
     steps:
     - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5  # v4
+      with:
+        persist-credentials: false
 
     - name: Set up Node.js
       uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020  # v4
@@ -363,13 +458,18 @@ jobs:
 
   # Security scanning
   security-scan:
-    runs-on: ubuntu-24.04
+    needs: changes
+    if: needs.changes.outputs.scan == 'true' || github.base_ref == 'main'
+    # Runner routing: main/tags/release/base-main/fork PR => hosted; else group dal2alpha (no hosted fallback).
+    runs-on: ${{ fromJSON((github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/') || github.event_name == 'release' || github.base_ref == 'main' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository)) && '"ubuntu-24.04"' || '{"group":"dal2alpha"}') }}
     permissions:
       contents: read
       security-events: write
 
     steps:
     - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5  # v4
+      with:
+        persist-credentials: false
 
     - name: Set up Python for bandit
       uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5
@@ -428,8 +528,15 @@ jobs:
 
   # Build and push Docker images
   build-images:
-    needs: [test-manager, test-headend, security-scan]
-    runs-on: ubuntu-24.04
+    needs: [changes, test-manager, test-headend, security-scan]
+    if: >-
+      !cancelled() && needs.changes.result == 'success' &&
+      (needs.changes.outputs.docker == 'true' || github.base_ref == 'main') &&
+      needs.test-manager.result != 'failure' && needs.test-manager.result != 'cancelled' &&
+      needs.test-headend.result != 'failure' && needs.test-headend.result != 'cancelled' &&
+      needs.security-scan.result != 'failure' && needs.security-scan.result != 'cancelled'
+    # TEMPORARY exception 2: PR (untrusted) image builds stay GitHub-hosted until Kata runners are live.
+    runs-on: ${{ fromJSON((github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/') || github.event_name == 'release' || github.base_ref == 'main' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) || github.event_name == 'pull_request') && '"ubuntu-24.04"' || '{"group":"dal2alpha"}') }}
     permissions:
       contents: read
       packages: write
@@ -441,6 +548,8 @@ jobs:
     steps:
     - name: Checkout repository
       uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5  # v4
+      with:
+        persist-credentials: false
 
     - name: Read version from .version file
       id: version
@@ -519,13 +628,18 @@ jobs:
   # `security-scan` id, so `build-images: needs: [..., security-scan]` was gating on
   # this Trivy-only job instead. Flagged, not otherwise changed — out of P5-E scope.
   security-scan-release:
-    runs-on: ubuntu-24.04
+    needs: changes
+    if: needs.changes.outputs.scan == 'true' || github.base_ref == 'main'
+    # Runner routing: main/tags/release/base-main/fork PR => hosted; else group dal2alpha (no hosted fallback).
+    runs-on: ${{ fromJSON((github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/') || github.event_name == 'release' || github.base_ref == 'main' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository)) && '"ubuntu-24.04"' || '{"group":"dal2alpha"}') }}
     permissions:
       contents: read
       security-events: write
 
     steps:
     - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5  # v4
+      with:
+        persist-credentials: false
 
     - name: Run Trivy vulnerability scanner
       uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1  # v0.35.0
@@ -544,8 +658,12 @@ jobs:
 
   # Integration tests
   integration-test:
-    needs: [build-images]
-    runs-on: ubuntu-24.04
+    needs: [changes, build-images]
+    if: >-
+      !cancelled() && needs.changes.result == 'success' &&
+      (needs.changes.outputs.python == 'true' || github.base_ref == 'main') &&
+      needs.build-images.result != 'failure' && needs.build-images.result != 'cancelled'
+    runs-on: ${{ fromJSON((github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/') || github.event_name == 'release' || github.base_ref == 'main' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository)) && '"ubuntu-24.04"' || '{"group":"dal2alpha"}') }}
     services:
       redis:
         image: redis:7
@@ -559,6 +677,8 @@ jobs:
 
     steps:
     - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5  # v4
+      with:
+        persist-credentials: false
 
     - name: Set up Python ${{ env.PYTHON_VERSION }}
       uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5
@@ -578,3 +698,64 @@ jobs:
       env:
         REDIS_URL: redis://localhost:6379
       run: make test-integration
+
+  # The ONLY required check. Always reports (if: always()) so path-scoped skips never stall the PR.
+  gate:
+    name: CI gate
+    needs: [changes, test-manager, test-headend, test-node-agent, test-testserver-rs, test-hub-router-rs, test-netsvcs-dns, test-portal-e2e, security-scan, security-scan-release, build-images, integration-test]
+    if: always()
+    runs-on: ${{ fromJSON((github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/') || github.event_name == 'release' || github.base_ref == 'main' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository)) && '"ubuntu-24.04"' || '{"group":"dal2alpha"}') }}
+    steps:
+    - name: Verify scoped jobs (a failed or cancelled expected job fails the gate)
+      env:
+        CHANGES: ${{ needs.changes.result }}
+        R_TEST_MANAGER: ${{ needs.test-manager.result }}
+        E_TEST_MANAGER: ${{ needs.changes.outputs.python == 'true' || github.base_ref == 'main' }}
+        R_TEST_HEADEND: ${{ needs.test-headend.result }}
+        E_TEST_HEADEND: ${{ needs.changes.outputs.go == 'true' || github.base_ref == 'main' }}
+        R_TEST_NODE_AGENT: ${{ needs.test-node-agent.result }}
+        E_TEST_NODE_AGENT: ${{ needs.changes.outputs.node_agent == 'true' || github.base_ref == 'main' }}
+        R_TEST_TESTSERVER_RS: ${{ needs.test-testserver-rs.result }}
+        E_TEST_TESTSERVER_RS: ${{ needs.changes.outputs.testserver_rs == 'true' || github.base_ref == 'main' }}
+        R_TEST_HUB_ROUTER_RS: ${{ needs.test-hub-router-rs.result }}
+        E_TEST_HUB_ROUTER_RS: ${{ needs.changes.outputs.hub_router_rs == 'true' || github.base_ref == 'main' }}
+        R_TEST_NETSVCS_DNS: ${{ needs.test-netsvcs-dns.result }}
+        E_TEST_NETSVCS_DNS: ${{ needs.changes.outputs.netsvcs_dns == 'true' || github.base_ref == 'main' }}
+        R_TEST_PORTAL_E2E: ${{ needs.test-portal-e2e.result }}
+        E_TEST_PORTAL_E2E: ${{ needs.changes.outputs.portal == 'true' || github.base_ref == 'main' }}
+        R_SECURITY_SCAN: ${{ needs.security-scan.result }}
+        E_SECURITY_SCAN: ${{ needs.changes.outputs.scan == 'true' || github.base_ref == 'main' }}
+        R_SECURITY_SCAN_RELEASE: ${{ needs.security-scan-release.result }}
+        E_SECURITY_SCAN_RELEASE: ${{ needs.changes.outputs.scan == 'true' || github.base_ref == 'main' }}
+        R_BUILD_IMAGES: ${{ needs.build-images.result }}
+        E_BUILD_IMAGES: ${{ needs.changes.outputs.docker == 'true' || github.base_ref == 'main' }}
+        R_INTEGRATION_TEST: ${{ needs.integration-test.result }}
+        E_INTEGRATION_TEST: ${{ needs.changes.outputs.python == 'true' || github.base_ref == 'main' }}
+      run: |
+        set -euo pipefail
+        [ "$CHANGES" = "success" ] || { echo "changes detection: $CHANGES"; exit 1; }
+        expected=0; ran=0; bad=0
+        check() {
+          local name="$1" want="$2" res="$3"
+          if [ "$want" = "true" ]; then
+            expected=$((expected + 1))
+            if [ "$res" = "success" ]; then ran=$((ran + 1)); echo "ok   $name"; else echo "FAIL $name: $res"; bad=$((bad + 1)); fi
+          elif [ "$res" != "skipped" ]; then
+            echo "FAIL $name: not expected but result=$res"; bad=$((bad + 1))
+          else
+            echo "skip $name (paths unchanged)"
+          fi
+        }
+        check test-manager "$E_TEST_MANAGER" "$R_TEST_MANAGER"
+        check test-headend "$E_TEST_HEADEND" "$R_TEST_HEADEND"
+        check test-node-agent "$E_TEST_NODE_AGENT" "$R_TEST_NODE_AGENT"
+        check test-testserver-rs "$E_TEST_TESTSERVER_RS" "$R_TEST_TESTSERVER_RS"
+        check test-hub-router-rs "$E_TEST_HUB_ROUTER_RS" "$R_TEST_HUB_ROUTER_RS"
+        check test-netsvcs-dns "$E_TEST_NETSVCS_DNS" "$R_TEST_NETSVCS_DNS"
+        check test-portal-e2e "$E_TEST_PORTAL_E2E" "$R_TEST_PORTAL_E2E"
+        check security-scan "$E_SECURITY_SCAN" "$R_SECURITY_SCAN"
+        check security-scan-release "$E_SECURITY_SCAN_RELEASE" "$R_SECURITY_SCAN_RELEASE"
+        check build-images "$E_BUILD_IMAGES" "$R_BUILD_IMAGES"
+        check integration-test "$E_INTEGRATION_TEST" "$R_INTEGRATION_TEST"
+        echo "scoped jobs expected=$expected ran=$ran failed=$bad"
+        [ "$bad" -eq 0 ] && [ "$ran" -eq "$expected" ]
