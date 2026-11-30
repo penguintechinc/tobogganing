@@ -1,4 +1,5 @@
 """Alert rules and channel management REST API."""
+
 from __future__ import annotations
 
 from datetime import datetime, timezone
@@ -6,8 +7,9 @@ from typing import Any
 from uuid import uuid4
 
 import structlog
-from quart import Blueprint, current_app, request
+from quart import Blueprint, request
 
+from hub_api.app_types import hub_app
 from hub_api.auth.middleware import current_claims, require_scope, require_tenant
 from hub_api.db import get_db
 from hub_api.entitlements.gate import _is_licensed_for_tier, require_feature, tier_of
@@ -143,25 +145,25 @@ async def list_rules() -> tuple[dict[str, Any], int]:
         tenant_id = claims["tenant"]
         db = get_db()
 
-        rules_rowset = await db(
-            db.alert_rules.tenant == tenant_id
-        ).select()
+        rules_rowset = await db(db.alert_rules.tenant == tenant_id).select()
 
         rules = []
         for row in rules_rowset:
-            rules.append({
-                "id": row["id"],
-                "name": row["name"],
-                "metric": row["metric"],
-                "comparator": row["comparator"],
-                "threshold": row["threshold"],
-                "window_seconds": row["window_seconds"],
-                "device_id": row["device_id"],
-                "test_type": row["test_type"],
-                "channel_id": row["channel_id"],
-                "enabled": row["enabled"],
-                "created_at": row["created_at"].isoformat(),
-            })
+            rules.append(
+                {
+                    "id": row["id"],
+                    "name": row["name"],
+                    "metric": row["metric"],
+                    "comparator": row["comparator"],
+                    "threshold": row["threshold"],
+                    "window_seconds": row["window_seconds"],
+                    "device_id": row["device_id"],
+                    "test_type": row["test_type"],
+                    "channel_id": row["channel_id"],
+                    "enabled": row["enabled"],
+                    "created_at": row["created_at"].isoformat(),
+                }
+            )
 
         return (
             {
@@ -205,9 +207,7 @@ async def delete_rule(rule_id: str) -> tuple[dict[str, Any], int]:
         if not rule_rowset.first():
             return {"error": "Not found"}, 404
 
-        await db(
-            (db.alert_rules.id == rule_id) & (db.alert_rules.tenant == tenant_id)
-        ).delete()
+        await db((db.alert_rules.id == rule_id) & (db.alert_rules.tenant == tenant_id)).delete()
 
         log.info("alert_rule_deleted", rule_id=rule_id, tenant=tenant_id)
 
@@ -236,20 +236,20 @@ async def list_events() -> tuple[dict[str, Any], int]:
         tenant_id = claims["tenant"]
         db = get_db()
 
-        events_rowset = await db(
-            db.alert_events.tenant == tenant_id
-        ).select()
+        events_rowset = await db(db.alert_events.tenant == tenant_id).select()
 
         events = []
         for row in events_rowset:
-            events.append({
-                "id": row["id"],
-                "rule_id": row["rule_id"],
-                "device_id": row["device_id"],
-                "observed_value": row["observed_value"],
-                "fired_at": row["fired_at"].isoformat(),
-                "notified": row["notified"],
-            })
+            events.append(
+                {
+                    "id": row["id"],
+                    "rule_id": row["rule_id"],
+                    "device_id": row["device_id"],
+                    "observed_value": row["observed_value"],
+                    "fired_at": row["fired_at"].isoformat(),
+                    "notified": row["notified"],
+                }
+            )
 
         return (
             {
@@ -311,7 +311,7 @@ async def create_channel() -> tuple[dict[str, Any], int]:
             if not feature_enabled("perftest.cluster", "alert_routing"):
                 return {"error": "Feature not enabled"}, 402
 
-            tier = tier_of("perftest.cluster.alert_routing", current_app.registry)
+            tier = tier_of("perftest.cluster.alert_routing", hub_app().registry)
             if not _is_licensed_for_tier(tier):
                 return (
                     {

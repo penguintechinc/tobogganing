@@ -9,7 +9,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -644,17 +644,22 @@ def _scanner() -> SecurityScanner:
     return s
 
 
+def _exec_mock(s: SecurityScanner) -> AsyncMock:
+    """The AsyncMock that _scanner() installed in place of _execute_scan."""
+    return cast(AsyncMock, s._execute_scan)
+
+
 @pytest.mark.asyncio
 async def test_core_new_containers_trigger_vuln_scan() -> None:
     """New containers trigger a vulnerability scan; none -> no scan."""
     s = _scanner()
     with patch.object(infra_monitor, "discover_new_containers", return_value=["a"]):
         await s._scan_new_containers()
-    assert s._execute_scan.call_args.args[0] == ScanType.VULNERABILITY_SCAN
-    s._execute_scan.reset_mock()
+    assert _exec_mock(s).call_args.args[0] == ScanType.VULNERABILITY_SCAN
+    _exec_mock(s).reset_mock()
     with patch.object(infra_monitor, "discover_new_containers", return_value=[]):
         await s._scan_new_containers()
-    s._execute_scan.assert_not_called()
+    _exec_mock(s).assert_not_called()
 
 
 @pytest.mark.asyncio
@@ -663,7 +668,7 @@ async def test_core_new_ports_trigger_port_scan() -> None:
     s = _scanner()
     with patch.object(infra_monitor, "discover_new_listening_ports", return_value=[22]):
         await s._scan_network_services()
-    assert s._execute_scan.call_args.args[0] == ScanType.PORT_SCAN
+    assert _exec_mock(s).call_args.args[0] == ScanType.PORT_SCAN
 
 
 @pytest.mark.asyncio
@@ -671,7 +676,7 @@ async def test_core_logs_trigger_threat_scan_and_unimplemented_are_loud() -> Non
     """Log scanning runs the threat-intel scan; undefined components report loudly."""
     s = _scanner()
     await s._scan_logs_for_threats()
-    assert s._execute_scan.call_args.args[0] == ScanType.THREAT_INTEL_SCAN
+    assert _exec_mock(s).call_args.args[0] == ScanType.THREAT_INTEL_SCAN
     with patch.object(infra_monitor, "report_unimplemented") as rep:
         await s._scan_kubernetes_resources()
         await s._scan_network_threats()

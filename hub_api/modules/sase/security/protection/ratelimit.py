@@ -1,18 +1,18 @@
 """Rate limiting with Redis backend and multiple strategies."""
+
 from __future__ import annotations
 
 import ipaddress
 import json
 import time
 from collections import defaultdict, deque
-from datetime import datetime, timedelta
-from typing import Any
+from datetime import datetime
+from typing import Any, cast
 
 import redis
 import structlog
 
-from .datatypes import RateLimitRuleData, SecurityEventData
-from .models import RateLimitRule, SecurityEvent
+from .datatypes import RateLimitRuleData
 
 logger = structlog.get_logger()
 
@@ -154,9 +154,7 @@ class RateLimiter:
         """
         # Check if IP is currently blocked
         if self._is_ip_blocked(ip_address):
-            retry_after = max(
-                int(self.blocked_until.get(ip_address, 0) - time.time()), 1
-            )
+            retry_after = max(int(self.blocked_until.get(ip_address, 0) - time.time()), 1)
             return False, None, retry_after
 
         # Check against each rule
@@ -205,9 +203,7 @@ class RateLimiter:
         self.blocked_until[ip_address] = until
 
         try:
-            self.redis_client.setex(
-                f"blocked_ip:{ip_address}", duration, int(until)
-            )
+            self.redis_client.setex(f"blocked_ip:{ip_address}", duration, int(until))
             logger.warning(
                 "ip_blocked_rate_limit",
                 ip_address=ip_address,
@@ -216,9 +212,7 @@ class RateLimiter:
         except Exception as e:
             logger.error("failed_to_store_ip_block_redis", error=str(e))
 
-    def _rule_applies(
-        self, rule: RateLimitRuleData, endpoint: str, ip_address: str
-    ) -> bool:
+    def _rule_applies(self, rule: RateLimitRuleData, endpoint: str, ip_address: str) -> bool:
         """Check if a rule applies to the current request."""
         # Check if IP is exempt
         if rule.exempt_ips:
@@ -265,7 +259,10 @@ class RateLimiter:
 
             if current_count >= rule.max_requests:
                 # Get the oldest entry to calculate retry-after
-                oldest_entry = self.redis_client.zrange(key, 0, 0, withscores=True)
+                oldest_entry = cast(
+                    list[tuple[bytes, float]],
+                    self.redis_client.zrange(key, 0, 0, withscores=True),
+                )
                 if oldest_entry:
                     oldest_time = int(oldest_entry[0][1])
                     retry_after = rule.window_seconds - (now - oldest_time)

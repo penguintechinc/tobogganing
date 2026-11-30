@@ -8,10 +8,11 @@ import os
 
 import sqlalchemy as sa
 from penguintechinc_utils.logging import configure_logging, configure_logging_from_env, get_logger
-from quart import Quart, Response
+from quart import Response
 from quart_cors import cors
 from quart_schema import QuartSchema
 
+from hub_api.app_types import HubApp
 from hub_api.cache import CacheClient
 from hub_api.config import Config, build_db_uri
 from hub_api.config.readiness import validate_prod_readiness
@@ -25,7 +26,7 @@ from hub_api.telemetry import init_metrics, init_otel, instrument_sqlalchemy_eng
 logger = get_logger(__name__)
 
 
-def create_app(config: Config | None = None) -> Quart:
+def create_app(config: Config | None = None) -> HubApp:
     """Create and configure the Quart application.
 
     Args:
@@ -39,7 +40,7 @@ def create_app(config: Config | None = None) -> Quart:
         config = Config()
 
     # Create Quart app instance
-    app = Quart(__name__)
+    app = HubApp(__name__)
 
     # Load configuration
     # nosemgrep: python.flask.security.audit.hardcoded-config.avoid_hardcoded_config_TESTING -- value is explicitly False (safe prod default); rule can't see the value
@@ -122,11 +123,11 @@ def create_app(config: Config | None = None) -> Quart:
         init_dal(app, pool_size=config.db_pool_size)
 
     # Store config for later access
-    app.config_obj = config  # type: ignore[attr-defined]
+    app.config_obj = config
 
     # Initialize module registry
     registry = ModuleRegistry()
-    app.registry = registry  # type: ignore[attr-defined]
+    app.registry = registry
 
     # Register core-level entitlements and flags
     registry.register_entitlements([Entitlement(feature="hub_api.external_kms", tier="enterprise")])
@@ -189,14 +190,14 @@ def create_app(config: Config | None = None) -> Quart:
 
             hubauth_grpc_server = await create_hubauth_grpc_server(app.config.get("KEY_PROVIDER"))
             await hubauth_grpc_server.start()
-            app.hubauth_grpc_server = hubauth_grpc_server  # type: ignore[attr-defined]
+            app.hubauth_grpc_server = hubauth_grpc_server
             logger.info("hubauth_grpc_server_started")
         except Exception as e:
             logger.error(f"Failed to start hubauth gRPC server: {e}")
 
         if get_db is not None:
             db = get_db()
-            app.db = db  # type: ignore[attr-defined]
+            app.db = db
             # Apply registry to app with the module context
             ctx = ModuleContext(config=config, db=db, key_provider=app.config.get("KEY_PROVIDER"))
             registry.apply_to(app, ctx)
@@ -241,7 +242,7 @@ def create_app(config: Config | None = None) -> Quart:
                         license_client=license_client,
                         node_counter=lambda: count_registered_nodes(db),
                     )
-                    app.usage_reporter = reporter  # type: ignore[attr-defined]
+                    app.usage_reporter = reporter
 
                     # Schedule hourly keepalive task
                     async def hourly_keepalive() -> None:
@@ -259,7 +260,7 @@ def create_app(config: Config | None = None) -> Quart:
                                 logger.error(f"Unexpected error in keepalive task: {e}")
 
                     # Start the keepalive task in background (never await it here)
-                    app.keepalive_task = asyncio.create_task(hourly_keepalive())  # type: ignore[attr-defined]
+                    app.keepalive_task = asyncio.create_task(hourly_keepalive())
                     logger.info("Usage reporter initialized with hourly keepalive")
                 else:
                     logger.warning("License client not available; usage reporting disabled")

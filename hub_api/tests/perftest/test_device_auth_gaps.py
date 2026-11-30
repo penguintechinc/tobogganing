@@ -107,7 +107,9 @@ async def test_authenticate_device_global_query_exception_fail_closed() -> None:
     """A query error during authentication fails closed (returns None)."""
     bad_db = MagicMock()
     bad_db.device_api_keys.api_key_hash = MagicMock()
-    bad_db.device_api_keys.api_key_hash.__eq__ = MagicMock(side_effect=RuntimeError("boom"))
+    setattr(
+        bad_db.device_api_keys.api_key_hash, "__eq__", MagicMock(side_effect=RuntimeError("boom"))
+    )
 
     result = await authenticate_device_global(bad_db, "some-key")
     assert result is None

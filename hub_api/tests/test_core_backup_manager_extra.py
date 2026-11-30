@@ -521,7 +521,7 @@ async def test_create_backup_per_table_exception_swallowed(
 
     query_proxy = MagicMock()
     query_proxy.select = AM(side_effect=RuntimeError("query failed"))
-    manager.db.__call__ = MagicMock(return_value=query_proxy)
+    setattr(manager.db, "__call__", MagicMock(return_value=query_proxy))
 
     result = await manager.create_backup(backup_name="broken", compress=False)
 
@@ -651,7 +651,7 @@ async def test_restore_backup_per_table_exception_recorded(
     # change how calling the mock instance behaves — Mock's own __call__
     # dispatches via `.return_value`, so that must be set too (matches the
     # authoritative pattern in tests/conftest.py's mock_db fixture).
-    mock_db.__call__ = MagicMock(return_value=query_proxy)
+    setattr(mock_db, "__call__", MagicMock(return_value=query_proxy))
     mock_db.return_value = query_proxy
     manager.db = mock_db
 

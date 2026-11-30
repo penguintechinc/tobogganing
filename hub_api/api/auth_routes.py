@@ -28,6 +28,7 @@ from typing import Any, Optional
 import structlog
 from quart import Blueprint, Response, current_app, jsonify, request
 
+from hub_api.app_types import hub_app
 from hub_api.auth.middleware import REFRESH_TOKEN_COOKIE as _REFRESH_TOKEN_COOKIE
 from hub_api.auth.middleware import (
     clear_auth_cookies,
@@ -149,7 +150,7 @@ async def login() -> tuple[Response, int]:
         # Get AuthService
         db = get_db()
         key_provider = current_app.config.get("KEY_PROVIDER")
-        config = current_app.config_obj
+        config = hub_app().config_obj
         service = AuthService(db, config, key_provider)
 
         # Authenticate
@@ -232,7 +233,7 @@ async def refresh() -> tuple[Response, int]:
         # Get AuthService
         db = get_db()
         key_provider = current_app.config.get("KEY_PROVIDER")
-        config = current_app.config_obj
+        config = hub_app().config_obj
         service = AuthService(db, config, key_provider)
 
         # Refresh
@@ -307,7 +308,7 @@ async def logout() -> tuple[Response, int]:
         # Get AuthService to extract user_id from refresh_tokens table
         db = get_db()
         key_provider = current_app.config.get("KEY_PROVIDER")
-        config = current_app.config_obj
+        config = hub_app().config_obj
         service = AuthService(db, config, key_provider)
 
         # Query refresh token to get user_id
