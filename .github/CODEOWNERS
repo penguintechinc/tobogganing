@@ -1,11 +1,13 @@
-# Code owners for penguintechinc/tobogganing
+# Repo-wide default code owners — required because the org ruleset sets
+# require_code_owner_review: true; without this file that requirement
+# matched nobody and blocked no PR.
 #
-# The org default-branch ruleset sets require_code_owner_review, so every PR
-# into the default branch needs an approving review from someone listed here.
+# PenguinzTech is the repo's usual PR author/bot (admin) and is deliberately
+# excluded — branch protection already blocks self-approval, so naming the
+# usual author here would leave reviews satisfying nobody in practice.
+# Tim-Machine and Chromeninja are the two other write-collaborators.
 #
-# Two owners deliberately. GitHub forbids approving your own PR, so a single
-# owner who also writes most of the PRs would make every one of them
-# unmergeable except by admin bypass — which would defeat the review
-# requirement rather than satisfy it.
-
-*   @PenguinzTech @Chromeninja
+# This is a starting default, not a final ownership model — refine with
+# path-scoped owner lines (e.g. `/hub_api/ @someone`) as areas gain distinct
+# maintainers.
+* @Tim-Machine @Chromeninja
