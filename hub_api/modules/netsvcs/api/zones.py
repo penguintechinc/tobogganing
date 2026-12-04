@@ -568,7 +568,7 @@ async def update_record(
 @require_scope("dns:write")
 @require_feature("netsvcs", "zones")
 @validate_response(MessageResponse)
-async def delete_record(zone_id: str, record_id: str) -> tuple[dict[str, Any], int]:
+async def delete_record(zone_id: str, record_id: str) -> tuple[Any, int]:
     """Delete a record.
 
     Args:

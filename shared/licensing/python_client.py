@@ -67,8 +67,8 @@ class PenguinTechLicenseClient:
         # the request can hang forever, defeating graceful degradation.
 
         # Feature cache
-        self._feature_cache = {}
-        self._cache_timestamp = None
+        self._feature_cache: Dict[str, bool] = {}
+        self._cache_timestamp: Optional[float] = None
         self._cache_ttl = 300  # 5 minutes
 
     @classmethod
@@ -313,7 +313,9 @@ def requires_feature(feature_name: str, client: Optional[PenguinTechLicenseClien
     return decorator
 
 
-def initialize_licensing(license_key: str = None, product: str = None) -> Dict[str, Any]:
+def initialize_licensing(
+    license_key: Optional[str] = None, product: Optional[str] = None
+) -> Dict[str, Any]:
     """
     Initialize licensing system and validate license.
 
@@ -358,7 +360,7 @@ def check_feature(feature: str) -> bool:
     return client.check_feature(feature)
 
 
-def send_keepalive(usage_data: Dict[str, Any] = None) -> bool:
+def send_keepalive(usage_data: Optional[Dict[str, Any]] = None) -> bool:
     """Send keepalive using the global client."""
     client = get_client()
     if not client:

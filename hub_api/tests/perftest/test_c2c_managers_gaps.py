@@ -151,7 +151,9 @@ async def test_authenticate_node_global_outer_exception_fail_closed() -> None:
     """A query error is caught and authentication fails closed (returns None)."""
     bad_db = MagicMock()
     bad_db.c2c_endpoints.api_key_hash = MagicMock()
-    bad_db.c2c_endpoints.api_key_hash.__eq__ = MagicMock(side_effect=RuntimeError("boom"))
+    setattr(
+        bad_db.c2c_endpoints.api_key_hash, "__eq__", MagicMock(side_effect=RuntimeError("boom"))
+    )
 
     result = await authenticate_node_global(bad_db, "some-key")
     assert result is None

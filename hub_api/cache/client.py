@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import time
 from dataclasses import dataclass
-from typing import Optional
+from typing import Optional, cast
 
 import redis
 import structlog
@@ -229,7 +229,8 @@ class CacheClient:
     def _redis_get(self, key: str) -> Optional[str]:
         """Get from Redis (sync, called via asyncio.to_thread)."""
         r = self._ensure_redis()
-        return r.get(key)
+        # redis-py types sync+async clients with one union; this client is sync.
+        return cast(Optional[str], r.get(key))
 
     def _redis_set(self, key: str, value: str, ttl_seconds: Optional[int]) -> None:
         """Set in Redis (sync, called via asyncio.to_thread)."""

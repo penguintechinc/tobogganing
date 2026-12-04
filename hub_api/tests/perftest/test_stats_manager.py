@@ -121,7 +121,7 @@ async def test_summary_query_exception_returns_zeroed_dict(real_dal: Any) -> Non
     """summary() catches query errors and returns the zeroed fallback shape."""
     bad_db = MagicMock()
     bad_db.perf_test_results.tenant = MagicMock()
-    bad_db.perf_test_results.tenant.__eq__ = MagicMock(side_effect=RuntimeError("boom"))
+    setattr(bad_db.perf_test_results.tenant, "__eq__", MagicMock(side_effect=RuntimeError("boom")))
 
     mgr = StatsManager(bad_db, "tenant-err")
     result = await mgr.summary()
@@ -195,7 +195,7 @@ async def test_by_device_query_exception_returns_empty(real_dal: Any) -> None:
     """by_device() catches query errors and returns an empty list."""
     bad_db = MagicMock()
     bad_db.perf_test_results.tenant = MagicMock()
-    bad_db.perf_test_results.tenant.__eq__ = MagicMock(side_effect=RuntimeError("boom"))
+    setattr(bad_db.perf_test_results.tenant, "__eq__", MagicMock(side_effect=RuntimeError("boom")))
 
     mgr = StatsManager(bad_db, "tenant-err")
     result = await mgr.by_device()
@@ -245,7 +245,7 @@ async def test_by_type_query_exception_returns_empty(real_dal: Any) -> None:
     """by_type() catches query errors and returns an empty list."""
     bad_db = MagicMock()
     bad_db.perf_test_results.tenant = MagicMock()
-    bad_db.perf_test_results.tenant.__eq__ = MagicMock(side_effect=RuntimeError("boom"))
+    setattr(bad_db.perf_test_results.tenant, "__eq__", MagicMock(side_effect=RuntimeError("boom")))
 
     mgr = StatsManager(bad_db, "tenant-err")
     result = await mgr.by_type()
@@ -309,7 +309,7 @@ async def test_trends_query_exception_returns_fallback(real_dal: Any) -> None:
     """trends() catches query errors and returns the fallback shape."""
     bad_db = MagicMock()
     bad_db.perf_test_results.tenant = MagicMock()
-    bad_db.perf_test_results.tenant.__eq__ = MagicMock(side_effect=RuntimeError("boom"))
+    setattr(bad_db.perf_test_results.tenant, "__eq__", MagicMock(side_effect=RuntimeError("boom")))
 
     mgr = StatsManager(bad_db, "tenant-err")
     result = await mgr.trends(interval="weekly", metric="count")
@@ -359,7 +359,7 @@ async def test_recent_query_exception_returns_empty(real_dal: Any) -> None:
     """recent() catches query errors and returns an empty list."""
     bad_db = MagicMock()
     bad_db.perf_test_results.tenant = MagicMock()
-    bad_db.perf_test_results.tenant.__eq__ = MagicMock(side_effect=RuntimeError("boom"))
+    setattr(bad_db.perf_test_results.tenant, "__eq__", MagicMock(side_effect=RuntimeError("boom")))
 
     mgr = StatsManager(bad_db, "tenant-err")
     result = await mgr.recent()

@@ -3,6 +3,7 @@
 This module provides an async HTTP client for the control plane to drive
 the Go testserver engine, proxying test requests with authentication.
 """
+
 from __future__ import annotations
 
 import os
@@ -209,9 +210,7 @@ class EngineClient:
         if base_url is not None and not base_url:
             raise EngineError("base_url required (set ENGINE_URL env var)")
 
-        self.base_url = base_url or os.environ.get(
-            "ENGINE_URL", "http://testserver:8080"
-        )
+        self.base_url: str = base_url or os.environ.get("ENGINE_URL") or "http://testserver:8080"
 
         self.api_key = api_key or os.environ.get("ENGINE_API_KEY")
         self.timeout = timeout
@@ -262,9 +261,7 @@ class EngineClient:
             return response.status_code == 200
         except httpx.RequestError as e:
             log.error("health_check_failed", error=str(e))
-            raise EngineError(
-                f"Failed to reach engine at {self.base_url}", details=str(e)
-            ) from e
+            raise EngineError(f"Failed to reach engine at {self.base_url}", details=str(e)) from e
         except Exception as e:
             log.error("health_check_exception", error=str(e), exc_info=True)
             raise EngineError("Unexpected error during health check", details=str(e)) from e
@@ -361,9 +358,7 @@ class EngineClient:
 
         except httpx.RequestError as e:
             log.error("test_network_error", error=str(e))
-            raise EngineError(
-                "Failed to communicate with engine", details=str(e)
-            ) from e
+            raise EngineError("Failed to communicate with engine", details=str(e)) from e
         except EngineError:
             # Re-raise our own errors
             raise

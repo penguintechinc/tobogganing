@@ -120,7 +120,7 @@ class TestRequireFeatureDecorator:
 
         with patch("hub_api.entitlements.gate.feature_enabled", return_value=True):
             with patch(
-                "hub_api.entitlements.gate.current_app",
+                "hub_api.app_types.current_app",
                 new=MagicMock(
                     registry=MagicMock(entitlement_for=MagicMock(side_effect=RuntimeError("boom")))
                 ),
@@ -143,7 +143,7 @@ class TestRequireFeatureDecorator:
         registry.entitlement_for.return_value = entitlement
 
         with patch("hub_api.entitlements.gate.feature_enabled", return_value=True):
-            with patch("hub_api.entitlements.gate.current_app", new=MagicMock(registry=registry)):
+            with patch("hub_api.app_types.current_app", new=MagicMock(registry=registry)):
                 with patch.object(gate, "_licensed_tier", return_value="community"):
                     result, status = await handler()
 
@@ -164,7 +164,7 @@ class TestRequireFeatureDecorator:
         registry.entitlement_for.return_value = entitlement
 
         with patch("hub_api.entitlements.gate.feature_enabled", return_value=True):
-            with patch("hub_api.entitlements.gate.current_app", new=MagicMock(registry=registry)):
+            with patch("hub_api.app_types.current_app", new=MagicMock(registry=registry)):
                 with patch.object(gate, "_licensed_tier", return_value="enterprise"):
                     result, status = await handler()
 
@@ -183,7 +183,7 @@ class TestRequireFeatureDecorator:
         registry.entitlement_for.return_value = None
 
         with patch("hub_api.entitlements.gate.feature_enabled", return_value=True):
-            with patch("hub_api.entitlements.gate.current_app", new=MagicMock(registry=registry)):
+            with patch("hub_api.app_types.current_app", new=MagicMock(registry=registry)):
                 with patch.object(gate, "_licensed_tier", return_value="community"):
                     result, status = await handler(2, b=3)
 

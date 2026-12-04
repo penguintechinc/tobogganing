@@ -1,4 +1,5 @@
 """Tests for core user manager."""
+
 from __future__ import annotations
 
 from datetime import datetime, timedelta
@@ -7,7 +8,7 @@ from uuid import uuid4
 
 import pytest
 
-from hub_api.core import UserManager, User, Session, UserRole
+from hub_api.core import Session, User, UserManager, UserRole
 from hub_api.tests.conftest import make_mock_row, make_mock_rowset
 
 
@@ -26,27 +27,27 @@ def mock_user_db() -> MagicMock:
     users_table.id = MagicMock()
     users_table.id.__eq__ = MagicMock()
     users_table.username = MagicMock()
-    users_table.username.__eq__ = MagicMock()
+    setattr(users_table.username, "__eq__", MagicMock())
     users_table.tenant = MagicMock()
-    users_table.tenant.__eq__ = MagicMock()
+    setattr(users_table.tenant, "__eq__", MagicMock())
     users_table.is_active = MagicMock()
-    users_table.is_active.__eq__ = MagicMock()
+    setattr(users_table.is_active, "__eq__", MagicMock())
     db.users = users_table
 
     # Mock sessions table with comparable fields
     sessions_table = MagicMock()
     sessions_table.async_insert = AsyncMock(return_value=1)
     sessions_table.id = MagicMock()
-    sessions_table.id.__eq__ = MagicMock()
+    setattr(sessions_table.id, "__eq__", MagicMock())
     sessions_table.token = MagicMock()
-    sessions_table.token.__eq__ = MagicMock()
+    setattr(sessions_table.token, "__eq__", MagicMock())
     sessions_table.expires_at = MagicMock()
     sessions_table.expires_at.__lt__ = MagicMock()  # For expires_at < datetime comparison
-    sessions_table.expires_at.__eq__ = MagicMock()
+    setattr(sessions_table.expires_at, "__eq__", MagicMock())
     sessions_table.user_id = MagicMock()
-    sessions_table.user_id.__eq__ = MagicMock()
+    setattr(sessions_table.user_id, "__eq__", MagicMock())
     sessions_table.tenant = MagicMock()
-    sessions_table.tenant.__eq__ = MagicMock()
+    setattr(sessions_table.tenant, "__eq__", MagicMock())
     db.sessions = sessions_table
 
     # Mock query builder
@@ -62,7 +63,7 @@ def mock_user_db() -> MagicMock:
         return query_proxy
 
     query_proxy = make_query_proxy()
-    db.__call__ = MagicMock(return_value=query_proxy)
+    setattr(db, "__call__", MagicMock(return_value=query_proxy))
     db.return_value = query_proxy
 
     return db
@@ -77,9 +78,7 @@ async def test_authenticate_success(mock_user_db: MagicMock) -> None:
 
     # Create password hash
     password = "test_password_123"
-    password_hash = bcrypt.hashpw(password.encode("utf-8"), bcrypt.gensalt()).decode(
-        "utf-8"
-    )
+    password_hash = bcrypt.hashpw(password.encode("utf-8"), bcrypt.gensalt()).decode("utf-8")
 
     # Mock user row
     user_row = make_mock_row(

@@ -6,8 +6,7 @@ import logging
 from functools import wraps
 from typing import Any, Callable
 
-from quart import current_app
-
+from hub_api.app_types import hub_app
 from hub_api.flags import feature_enabled
 
 logger = logging.getLogger(__name__)
@@ -90,9 +89,7 @@ def _licensed_tier() -> str:
         _TIER_CACHE["tier"] = tier
         return tier
     except Exception as e:
-        logger.warning(
-            f"Failed to resolve licensed tier, falling back to community: {e}"
-        )
+        logger.warning(f"Failed to resolve licensed tier, falling back to community: {e}")
         # Default to community (most conservative)
         return TIER_COMMUNITY
 
@@ -159,7 +156,7 @@ def require_feature(
 
             # Check tier entitlement via the registry
             try:
-                registry = current_app.registry
+                registry = hub_app().registry
                 tier = tier_of(f"{module}.{feature}", registry)
 
                 # Check if the license covers this tier

@@ -11,6 +11,8 @@ import pytest
 import pytest_asyncio
 from quart import Quart
 
+from hub_api.app_types import HubApp
+
 
 def make_mock_row(data: dict[str, Any]) -> MagicMock:
     """Create a mock row object that behaves like a penguin-dal row.
@@ -137,7 +139,7 @@ def mock_config() -> MagicMock:
 
 
 @pytest.fixture
-def app(mock_db: MagicMock) -> Quart:
+def app(mock_db: MagicMock) -> HubApp:
     """Create a minimal Quart test application with mocked services.
 
     Args:
@@ -155,7 +157,7 @@ def app(mock_db: MagicMock) -> Quart:
     with patch("hub_api.db.init_dal"), patch.object(hub_api.db, "get_db", return_value=mock_db):
         test_app = create_app()
         test_app.config["TESTING"] = True
-        test_app.db = mock_db  # type: ignore[attr-defined]
+        test_app.db = mock_db
 
         # Apply the patch to the app's context
         test_app.g = MagicMock()  # type: ignore[attr-defined]
@@ -279,7 +281,7 @@ async def real_dal() -> Any:
 
 
 @pytest.fixture
-def app_with_sase(app: Quart, mock_db: MagicMock) -> Quart:
+def app_with_sase(app: HubApp, mock_db: MagicMock) -> HubApp:
     """Create a test app with SASE module registered.
 
     Args:
@@ -386,7 +388,7 @@ def bootstrap_token() -> str:
 
 
 @pytest.fixture
-def app_with_wpc(app: Quart, mock_db: MagicMock, monkeypatch: Any) -> Quart:
+def app_with_wpc(app: HubApp, mock_db: MagicMock, monkeypatch: Any) -> HubApp:
     """Create a test app with WaddlePerf Cluster module registered with REAL auth.
 
     Uses real auth middleware and decorators. Feature flags are enabled via
@@ -524,7 +526,7 @@ async def wpc_readonly_token(app_with_wpc: Quart) -> str:
 
 
 @pytest.fixture
-def app_with_c2c(app: Quart, mock_db: MagicMock, monkeypatch: Any) -> Quart:
+def app_with_c2c(app: HubApp, mock_db: MagicMock, monkeypatch: Any) -> HubApp:
     """Create a test app with WaddlePerf C2C module registered with REAL auth.
 
     Uses real auth middleware and decorators. Feature flags are enabled via
