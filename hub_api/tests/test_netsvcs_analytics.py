@@ -1,4 +1,5 @@
 """Tests for netsvcs analytics API endpoints."""
+
 from __future__ import annotations
 
 from datetime import datetime, timezone
@@ -106,7 +107,7 @@ async def test_queries_analytics_without_token(app_with_netsvcs: Quart) -> None:
 
     response = await client.get("/api/v1/netsvcs/analytics/queries")
 
-    assert response.status_code == 403
+    assert response.status_code == 401
 
 
 @pytest.mark.asyncio
@@ -157,7 +158,7 @@ async def test_performance_analytics_without_token(
 
     response = await client.get("/api/v1/netsvcs/analytics/performance")
 
-    assert response.status_code == 403
+    assert response.status_code == 401
 
 
 @pytest.mark.asyncio
@@ -171,7 +172,7 @@ async def test_servers_analytics_without_token(app_with_netsvcs: Quart) -> None:
 
     response = await client.get("/api/v1/netsvcs/analytics/servers")
 
-    assert response.status_code == 403
+    assert response.status_code == 401
 
 
 @pytest.mark.asyncio
@@ -185,7 +186,7 @@ async def test_summary_analytics_without_token(app_with_netsvcs: Quart) -> None:
 
     response = await client.get("/api/v1/netsvcs/analytics/summary")
 
-    assert response.status_code == 403
+    assert response.status_code == 401
 
 
 @pytest.mark.asyncio
@@ -255,6 +256,6 @@ async def test_analytics_all_routes_tenant_scoped(
                 headers={"Authorization": f"Bearer {tenant_a_token}"},
             )
 
-            # Should not be 403 (auth error) - means @require_tenant passed
+            # Should not be 401/403 (auth error) - means @require_tenant passed
             # May be 500 due to mock DB, but that's OK for this test
-            assert response.status_code != 403, f"Route {route} requires auth"
+            assert response.status_code not in (401, 403), f"Route {route} rejected tenant-a auth"

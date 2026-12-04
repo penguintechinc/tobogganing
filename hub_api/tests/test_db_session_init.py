@@ -56,8 +56,8 @@ class TestDbInitModule:
         assert callable(db_module.init_dal)
         assert callable(db_module.get_db)
 
-    def test_import_error_guard_sets_none(self) -> None:
-        """Simulates penguin_dal.quart_ext being unimportable; init_dal/get_db become None.
+    def test_import_error_raises(self) -> None:
+        """Simulates penguin_dal.quart_ext being unimportable; import must raise (fail loud).
 
         Restoration must happen only after sys.modules is restored (mp.undo()),
         otherwise the restoring reload() would re-hit the same fake ImportError.
@@ -69,9 +69,8 @@ class TestDbInitModule:
         mp = pytest.MonkeyPatch()
         mp.setitem(sys.modules, "penguin_dal.quart_ext", None)
         try:
-            reloaded = importlib.reload(db_module)
-            assert reloaded.init_dal is None
-            assert reloaded.get_db is None
+            with pytest.raises(ImportError):
+                importlib.reload(db_module)
         finally:
             mp.undo()
             # Restore the real module for any subsequent tests in this process.

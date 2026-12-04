@@ -1,8 +1,10 @@
 """Tests for SASE API client endpoints."""
+
 from __future__ import annotations
 
 import os
 from datetime import datetime, timezone
+from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -10,6 +12,16 @@ from quart import Quart
 
 from hub_api.modules.sdwan.orchestrator.client_registry import Client
 from hub_api.modules.sdwan.orchestrator.cluster_manager import Cluster
+
+
+@pytest.fixture(autouse=True)
+def _key_tenant_default(request: pytest.FixtureRequest) -> Any:
+    """Resolve every client API key to tenant "default" (registry is mocked here)."""
+    from unittest.mock import AsyncMock as _AM
+    from unittest.mock import patch as _p
+
+    with _p("hub_api.modules.sdwan.api.clients._resolve_key_tenant", _AM(return_value="default")):
+        yield
 
 
 @pytest.mark.asyncio
@@ -36,9 +48,7 @@ async def test_register_client_without_token(app_with_sase: Quart) -> None:
 
 
 @pytest.mark.asyncio
-async def test_register_client_with_token(
-    app_with_sase: Quart, bootstrap_token: str
-) -> None:
+async def test_register_client_with_token(app_with_sase: Quart, bootstrap_token: str) -> None:
     """Test client registration with valid bootstrap token.
 
     Args:
@@ -49,12 +59,8 @@ async def test_register_client_with_token(
 
     client = app_with_sase.test_client()
 
-    with patch(
-        "hub_api.modules.sdwan.api.clients.ClusterManager"
-    ) as mock_cluster_class:
-        with patch(
-            "hub_api.modules.sdwan.api.clients.ClientRegistry"
-        ) as mock_client_class:
+    with patch("hub_api.modules.sdwan.api.clients.ClusterManager") as mock_cluster_class:
+        with patch("hub_api.modules.sdwan.api.clients.ClientRegistry") as mock_client_class:
             # Mock cluster manager
             mock_cluster_mgr = AsyncMock()
             mock_cluster_class.return_value = mock_cluster_mgr
@@ -122,12 +128,8 @@ async def test_get_client_config_with_api_key(app_with_sase: Quart) -> None:
     client = app_with_sase.test_client()
     api_key = "test-api-key"
 
-    with patch(
-        "hub_api.modules.sdwan.api.clients.ClientRegistry"
-    ) as mock_client_class:
-        with patch(
-            "hub_api.modules.sdwan.api.clients.ClusterManager"
-        ) as mock_cluster_class:
+    with patch("hub_api.modules.sdwan.api.clients.ClientRegistry") as mock_client_class:
+        with patch("hub_api.modules.sdwan.api.clients.ClusterManager") as mock_cluster_class:
             # Mock client registry
             mock_client_registry = AsyncMock()
             mock_client_class.return_value = mock_client_registry
@@ -147,9 +149,7 @@ async def test_get_client_config_with_api_key(app_with_sase: Quart) -> None:
                 tenant="default",
                 metadata={"tunnel_mode": "full"},
             )
-            mock_client_registry.authenticate_client = AsyncMock(
-                return_value=test_client_obj
-            )
+            mock_client_registry.authenticate_client = AsyncMock(return_value=test_client_obj)
 
             # Mock cluster manager
             mock_cluster_mgr = AsyncMock()
@@ -191,9 +191,7 @@ async def test_rotate_client_key(app_with_sase: Quart) -> None:
     client = app_with_sase.test_client()
     api_key = "test-api-key"
 
-    with patch(
-        "hub_api.modules.sdwan.api.clients.ClientRegistry"
-    ) as mock_client_class:
+    with patch("hub_api.modules.sdwan.api.clients.ClientRegistry") as mock_client_class:
         # Mock client registry
         mock_client_registry = AsyncMock()
         mock_client_class.return_value = mock_client_registry
@@ -227,9 +225,7 @@ async def test_rotate_client_key(app_with_sase: Quart) -> None:
 
 
 @pytest.mark.asyncio
-async def test_list_clients_with_token(
-    app_with_sase: Quart, valid_tenant_token: str
-) -> None:
+async def test_list_clients_with_token(app_with_sase: Quart, valid_tenant_token: str) -> None:
     """Test listing clients with valid JWT token.
 
     Args:
@@ -238,9 +234,7 @@ async def test_list_clients_with_token(
     """
     client = app_with_sase.test_client()
 
-    with patch(
-        "hub_api.modules.sdwan.api.clients.ClientRegistry"
-    ) as mock_client_class:
+    with patch("hub_api.modules.sdwan.api.clients.ClientRegistry") as mock_client_class:
         mock_client_registry = AsyncMock()
         mock_client_class.return_value = mock_client_registry
         mock_client_registry.initialize = AsyncMock()
@@ -284,9 +278,7 @@ async def test_update_tunnel_config(app_with_sase: Quart) -> None:
     client = app_with_sase.test_client()
     api_key = "test-api-key"
 
-    with patch(
-        "hub_api.modules.sdwan.api.clients.ClientRegistry"
-    ) as mock_client_class:
+    with patch("hub_api.modules.sdwan.api.clients.ClientRegistry") as mock_client_class:
         mock_client_registry = AsyncMock()
         mock_client_class.return_value = mock_client_registry
         mock_client_registry.initialize = AsyncMock()
@@ -305,9 +297,7 @@ async def test_update_tunnel_config(app_with_sase: Quart) -> None:
             tenant="default",
             metadata={},
         )
-        mock_client_registry.authenticate_client = AsyncMock(
-            return_value=test_client_obj
-        )
+        mock_client_registry.authenticate_client = AsyncMock(return_value=test_client_obj)
         mock_client_registry.update_client_status = AsyncMock(return_value=True)
 
         response = await client.put(
@@ -335,9 +325,7 @@ async def test_submit_client_metrics(app_with_sase: Quart) -> None:
     client = app_with_sase.test_client()
     api_key = "test-api-key"
 
-    with patch(
-        "hub_api.modules.sdwan.api.clients.ClientRegistry"
-    ) as mock_client_class:
+    with patch("hub_api.modules.sdwan.api.clients.ClientRegistry") as mock_client_class:
         mock_client_registry = AsyncMock()
         mock_client_class.return_value = mock_client_registry
         mock_client_registry.initialize = AsyncMock()
@@ -355,9 +343,7 @@ async def test_submit_client_metrics(app_with_sase: Quart) -> None:
             last_seen=datetime.now(timezone.utc),
             tenant="default",
         )
-        mock_client_registry.authenticate_client = AsyncMock(
-            return_value=test_client_obj
-        )
+        mock_client_registry.authenticate_client = AsyncMock(return_value=test_client_obj)
         mock_client_registry.update_client_status = AsyncMock(return_value=True)
 
         response = await client.post(

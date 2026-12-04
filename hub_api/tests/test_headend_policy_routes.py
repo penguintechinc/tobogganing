@@ -15,6 +15,17 @@ import pytest
 from quart import Quart
 
 
+async def _tenant_jwt(app: Any) -> str:
+    """Mint a tenant-bound cluster machine-JWT (legacy static tokens carry no tenant)."""
+    from hub_api.auth.jwt import encode_access_token
+    from hub_api.auth.machine_claims import build_machine_claims
+
+    claims = build_machine_claims(
+        sub_id="cluster-1", node_type="kubernetes_node", tenant="default", iss="tobogganing"
+    )
+    return await encode_access_token(claims, app.config["KEY_PROVIDER"], ttl_hours=1)
+
+
 @pytest.mark.asyncio
 async def test_get_firewall_rules_no_auth(app_with_sase: Quart) -> None:
     """Test GET /api/v1/firewall/rules fails without auth.
@@ -58,8 +69,7 @@ async def test_get_firewall_rules_success(app_with_sase: Quart) -> None:
         app_with_sase: Test app with SASE module.
     """
     # Set HEADEND_API_TOKEN env var (this is what the Go client uses)
-    test_token = "test-headend-token"
-    os.environ["HEADEND_API_TOKEN"] = test_token
+    test_token = await _tenant_jwt(app_with_sase)
 
     client = app_with_sase.test_client()
 
@@ -150,8 +160,7 @@ async def test_get_headend_ports_success(app_with_sase: Quart) -> None:
     Args:
         app_with_sase: Test app with SASE module.
     """
-    test_token = "test-headend-token"
-    os.environ["HEADEND_API_TOKEN"] = test_token
+    test_token = await _tenant_jwt(app_with_sase)
 
     client = app_with_sase.test_client()
 
@@ -192,8 +201,7 @@ async def test_get_headend_ports_not_found(app_with_sase: Quart) -> None:
     Args:
         app_with_sase: Test app with SASE module.
     """
-    test_token = "test-headend-token"
-    os.environ["HEADEND_API_TOKEN"] = test_token
+    test_token = await _tenant_jwt(app_with_sase)
 
     client = app_with_sase.test_client()
 
@@ -261,8 +269,7 @@ async def test_get_wireguard_peers_success(app_with_sase: Quart) -> None:
     Args:
         app_with_sase: Test app with SASE module.
     """
-    test_token = "test-headend-token"
-    os.environ["HEADEND_API_TOKEN"] = test_token
+    test_token = await _tenant_jwt(app_with_sase)
 
     client = app_with_sase.test_client()
 
@@ -390,20 +397,16 @@ async def test_post_auth_token_missing_fields(app_with_sase: Quart) -> None:
 
 
 @pytest.mark.asyncio
-async def test_post_auth_token_cluster_auth_success(app_with_sase: Quart) -> None:
-    """Test POST /api/v1/auth/token issues token for authenticated cluster.
+async def test_post_auth_token_cluster_manager_not_configured(app_with_sase: Quart) -> None:
+    """POST /api/v1/auth/token fails loud (503) when CLUSTER_MANAGER is not configured.
+
+    A missing auth backend is a server misconfiguration, never masked as 401/500.
 
     Args:
-        app_with_sase: Test app with SASE module.
+        app_with_sase: Test app with SASE module (no CLUSTER_MANAGER).
     """
+    app_with_sase.config.pop("CLUSTER_MANAGER", None)
     client = app_with_sase.test_client()
-
-    # app_with_sase does not configure CLUSTER_MANAGER, so authentication
-    # always falls through to the "not authenticated" branch below — this
-    # test only asserts that fallback is a clean 401/500, not a crash.
-    # (asyncio.to_thread was never on the real call path here — the
-    # handler awaits cluster_manager.authenticate_cluster() directly — so
-    # a prior mock on it was dead and has been removed.)
     response = await client.post(
         "/api/v1/auth/token",
         json={
@@ -412,15 +415,9 @@ async def test_post_auth_token_cluster_auth_success(app_with_sase: Quart) -> Non
             "api_key": "test-api-key",
         },
     )
-
-    if response.status_code == 200:
-        data = await response.get_json()
-        assert "access_token" in data
-        assert "refresh_token" in data
-        assert data["expires_in"] == 3600
-    else:
-        # Acceptable if cluster_manager not configured
-        assert response.status_code in (401, 500)
+    assert response.status_code == 503
+    data = await response.get_json()
+    assert "authentication backend not configured" in data["error"]
 
 
 @pytest.mark.asyncio
@@ -430,9 +427,12 @@ async def test_post_auth_token_cluster_auth_failed(app_with_sase: Quart) -> None
     Args:
         app_with_sase: Test app with SASE module.
     """
+    cluster_manager = MagicMock()
+    cluster_manager.authenticate_cluster = AsyncMock(return_value=None)
+    app_with_sase.config["CLUSTER_MANAGER"] = cluster_manager
     client = app_with_sase.test_client()
 
-    # Send auth request with invalid api_key (cluster_manager will reject it)
+    # Send auth request with invalid api_key (cluster_manager rejects it)
     response = await client.post(
         "/api/v1/auth/token",
         json={
@@ -442,8 +442,8 @@ async def test_post_auth_token_cluster_auth_failed(app_with_sase: Quart) -> None
         },
     )
 
-    # Should fail with 401 (authentication failed) or 500 if cluster_manager not configured
-    assert response.status_code in (401, 500)
+    # Authentication failed -> 401
+    assert response.status_code == 401
     data = await response.get_json()
     assert "error" in data
 
@@ -659,7 +659,7 @@ async def test_get_clusters_no_auth(app_with_sase: Quart) -> None:
     response = await client.get("/api/v1/clusters/")
 
     # Should reject without auth
-    assert response.status_code in (401, 403)
+    assert response.status_code == 401
     data = await response.get_json()
     assert "error" in data
 
@@ -678,8 +678,8 @@ async def test_get_clusters_invalid_auth(app_with_sase: Quart) -> None:
         headers={"Authorization": "Bearer invalid-token"},
     )
 
-    # Should reject with 403 (tenant/scope check fails)
-    assert response.status_code in (401, 403)
+    # Unauthenticated (invalid token) -> 401
+    assert response.status_code == 401
     data = await response.get_json()
     assert "error" in data
 
@@ -808,8 +808,7 @@ async def test_get_headend_ports_tenant_param_ignored(app_with_sase: Quart) -> N
     """
     client = app_with_sase.test_client()
 
-    test_token = "test-headend-token"
-    os.environ["HEADEND_API_TOKEN"] = test_token
+    test_token = await _tenant_jwt(app_with_sase)
 
     with patch("hub_api.api.headend_routes.get_port_config_manager") as mock_get_pcm:
         mock_pcm = AsyncMock()

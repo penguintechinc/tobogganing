@@ -142,11 +142,9 @@ async def _authorize_cert_identity(
     (client certs). This closes the cross-tenant cert-issuance hole where
     `id` was taken verbatim from the request body. SANs are handled
     separately — see `_cluster_san_names`, which derives them from the
-    returned Cluster record rather than trusting body `san_names`. The legacy
-    bootstrap-token path (no per-node `sub`, only a shared secret — the
-    documented `machine:"legacy"` debt) gets tenant+existence scoping only,
-    since there is no per-node subject to bind to; it cannot name a node
-    outside its enrollment tenant.
+    returned Cluster record rather than trusting body `san_names`. Legacy
+    static bootstrap tokens carry no tenant and are rejected upstream by
+    require_machine_jwt, so every caller here has a tenant-bound machine-JWT.
 
     Args:
         cert_type: "client" or "headend".
@@ -160,8 +158,8 @@ async def _authorize_cert_identity(
     machine_tenant = getattr(g, "machine_tenant", None)
     machine_sub = getattr(g, "machine_sub", None)
     if not machine_tenant:
-        # require_machine_jwt always sets a tenant today (real JWT tenant
-        # claim, or "default" for the legacy path) — fail closed rather than
+        # require_machine_jwt only admits tokens carrying a non-empty tenant
+        # claim (legacy static tokens are rejected) — fail closed rather than
         # issue an unbound cert if that ever stops being true.
         return "missing_tenant", None
 
@@ -196,7 +194,7 @@ async def _authorize_cert_identity(
 async def generate_certificate() -> tuple[dict[str, Any], int]:
     """Generate a signed X.509 certificate for a node.
 
-    Requires machine-JWT with certs:issue scope (or legacy enrollment token if flag OFF).
+    Requires a tenant-bound machine-JWT with certs:issue scope.
     Used during node onboarding and cert renewal. The requested `id` (CN) is
     bound to the authenticated caller's own tenant (and, where a real
     machine-JWT subject is available, to the caller's own node) via

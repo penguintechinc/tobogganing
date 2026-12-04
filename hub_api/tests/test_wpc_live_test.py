@@ -76,7 +76,7 @@ class TestLiveTestHTTP:
             },
         )
 
-        assert response.status_code == 403
+        assert response.status_code == 401
 
     @pytest.mark.asyncio
     async def test_run_test_sync_requires_tests_write_scope(

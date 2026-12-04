@@ -106,8 +106,8 @@ async def test_token_client_auth_success(app_with_jwt: Quart) -> None:
 
 
 @pytest.mark.asyncio
-async def test_token_no_manager_configured_unauthorized(app: Quart) -> None:
-    """POST /jwt/token without CLUSTER_MANAGER/CLIENT_REGISTRY returns 401."""
+async def test_token_no_manager_configured_fails_loud_503(app: Quart) -> None:
+    """POST /jwt/token without CLUSTER_MANAGER/CLIENT_REGISTRY fails loud with 503."""
     private_pem, public_pem = generate_rsa_key_pair()
     app.config["KEY_PROVIDER"] = InAppKeyProvider(private_pem, public_pem)
 
@@ -117,7 +117,7 @@ async def test_token_no_manager_configured_unauthorized(app: Quart) -> None:
             "/api/v1/jwt/token",
             json={"node_id": "c1", "node_type": "kubernetes_node", "api_key": "key"},
         )
-    assert resp.status_code == 401
+    assert resp.status_code == 503
 
 
 @pytest.mark.asyncio

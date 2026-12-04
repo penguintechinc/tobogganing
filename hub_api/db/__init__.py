@@ -1,11 +1,10 @@
-"""Database module providing penguin-dal integration."""
+"""Database module providing penguin-dal integration.
+
+penguin-dal is mandatory; an import failure raises at import time (fail loud).
+"""
+
 from __future__ import annotations
 
-try:
-    from penguin_dal.quart_ext import init_dal, get_db
-except ImportError:
-    # Allow tests to run without penguin-dal installed
-    init_dal = None  # type: ignore[assignment]
-    get_db = None  # type: ignore[assignment]
+from penguin_dal.quart_ext import get_db, init_dal
 
 __all__ = ["init_dal", "get_db"]
