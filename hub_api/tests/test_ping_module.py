@@ -1,4 +1,5 @@
 """Tests for the ping module."""
+
 from __future__ import annotations
 
 import time
@@ -30,6 +31,9 @@ def app_with_ping(app: Quart, mock_db: MagicMock) -> Quart:
     private_pem, public_pem = generate_rsa_key_pair()
     provider = InAppKeyProvider(private_pem, public_pem)
     app.config["KEY_PROVIDER"] = provider
+    # Matches the "iss"/"aud" used by this file's token fixtures, so
+    # _validate_and_store_token's aud/iss enforcement accepts them.
+    app.config["PRODUCT_NAME"] = "test-app"
 
     # Manually apply the registry to ensure routes are mounted
     # This is necessary because before_serving doesn't run in test contexts
@@ -141,7 +145,7 @@ async def test_ping_endpoint_no_token(app_with_ping: Quart) -> None:
 
         response = await client.get("/api/v1/ping")
 
-        assert response.status_code == 403
+        assert response.status_code == 401
 
 
 @pytest.mark.asyncio
@@ -244,4 +248,4 @@ async def test_ping_pro_endpoint_no_token(app_with_ping: Quart) -> None:
 
         response = await client.get("/api/v1/ping/pro")
 
-        assert response.status_code == 403
+        assert response.status_code == 401

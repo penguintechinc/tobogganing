@@ -1,11 +1,13 @@
 """Tests for WaddlePerf organizational units API endpoints."""
+
 from __future__ import annotations
 
-import pytest
 from datetime import datetime, timezone
-from unittest.mock import AsyncMock, MagicMock, patch
-from quart import Quart
 from typing import Any
+from unittest.mock import AsyncMock, MagicMock, patch
+
+import pytest
+from quart import Quart
 
 from hub_api.modules.perftest_cluster.services.org_unit_manager import OrgUnit
 
@@ -87,9 +89,7 @@ def read_only_token(wpc_readonly_token: str) -> str:
 
 
 @pytest.mark.asyncio
-async def test_create_org_unit_success(
-    app_with_wpc: Quart, valid_write_token: str
-) -> None:
+async def test_create_org_unit_success(app_with_wpc: Quart, valid_write_token: str) -> None:
     """Test successful organizational unit creation.
 
     Args:
@@ -97,7 +97,6 @@ async def test_create_org_unit_success(
         valid_write_token: Valid JWT token with write scope.
     """
     client = app_with_wpc.test_client()
-    mock_db = app_with_wpc.db
 
     with patch(
         "hub_api.modules.perftest_cluster.api.org_units.OrgUnitManager"
@@ -137,9 +136,7 @@ async def test_create_org_unit_success(
 
 
 @pytest.mark.asyncio
-async def test_create_org_unit_missing_name(
-    app_with_wpc: Quart, valid_write_token: str
-) -> None:
+async def test_create_org_unit_missing_name(app_with_wpc: Quart, valid_write_token: str) -> None:
     """Test organizational unit creation fails without name.
 
     Args:
@@ -160,9 +157,7 @@ async def test_create_org_unit_missing_name(
 
 
 @pytest.mark.asyncio
-async def test_list_org_units_success(
-    app_with_wpc: Quart, valid_tenant_token: str
-) -> None:
+async def test_list_org_units_success(app_with_wpc: Quart, valid_tenant_token: str) -> None:
     """Test successful organizational units listing.
 
     Args:
@@ -262,9 +257,7 @@ async def test_list_org_units_with_parent_filter(
 
 
 @pytest.mark.asyncio
-async def test_get_org_unit_success(
-    app_with_wpc: Quart, valid_tenant_token: str
-) -> None:
+async def test_get_org_unit_success(app_with_wpc: Quart, valid_tenant_token: str) -> None:
     """Test getting organizational unit details.
 
     Args:
@@ -304,9 +297,7 @@ async def test_get_org_unit_success(
 
 
 @pytest.mark.asyncio
-async def test_get_org_unit_not_found(
-    app_with_wpc: Quart, valid_tenant_token: str
-) -> None:
+async def test_get_org_unit_not_found(app_with_wpc: Quart, valid_tenant_token: str) -> None:
     """Test getting non-existent organizational unit returns 404.
 
     Args:
@@ -334,9 +325,7 @@ async def test_get_org_unit_not_found(
 
 
 @pytest.mark.asyncio
-async def test_update_org_unit_success(
-    app_with_wpc: Quart, valid_write_token: str
-) -> None:
+async def test_update_org_unit_success(app_with_wpc: Quart, valid_write_token: str) -> None:
     """Test successful organizational unit update.
 
     Args:
@@ -377,9 +366,7 @@ async def test_update_org_unit_success(
 
 
 @pytest.mark.asyncio
-async def test_update_org_unit_not_found(
-    app_with_wpc: Quart, valid_write_token: str
-) -> None:
+async def test_update_org_unit_not_found(app_with_wpc: Quart, valid_write_token: str) -> None:
     """Test updating non-existent organizational unit returns 404.
 
     Args:
@@ -408,9 +395,7 @@ async def test_update_org_unit_not_found(
 
 
 @pytest.mark.asyncio
-async def test_delete_org_unit_success(
-    app_with_wpc: Quart, valid_write_token: str
-) -> None:
+async def test_delete_org_unit_success(app_with_wpc: Quart, valid_write_token: str) -> None:
     """Test successful organizational unit deletion.
 
     Args:
@@ -439,9 +424,7 @@ async def test_delete_org_unit_success(
 
 
 @pytest.mark.asyncio
-async def test_delete_org_unit_not_found(
-    app_with_wpc: Quart, valid_write_token: str
-) -> None:
+async def test_delete_org_unit_not_found(app_with_wpc: Quart, valid_write_token: str) -> None:
     """Test deleting non-existent organizational unit returns 404.
 
     Args:
@@ -469,9 +452,7 @@ async def test_delete_org_unit_not_found(
 
 
 @pytest.mark.asyncio
-async def test_read_only_token_cannot_write(
-    app_with_wpc: Quart, read_only_token: str
-) -> None:
+async def test_read_only_token_cannot_write(app_with_wpc: Quart, read_only_token: str) -> None:
     """Test that read-only token cannot create OU.
 
     Args:
@@ -490,7 +471,7 @@ async def test_read_only_token_cannot_write(
 
 
 @pytest.mark.asyncio
-async def test_no_auth_token_returns_403(app_with_wpc: Quart) -> None:
+async def test_no_auth_token_returns_401(app_with_wpc: Quart) -> None:
     """Test that requests without auth token return 403.
 
     Args:
@@ -500,13 +481,11 @@ async def test_no_auth_token_returns_403(app_with_wpc: Quart) -> None:
 
     response = await client.get("/api/v1/perftest_cluster/org-units")
 
-    assert response.status_code == 403
+    assert response.status_code == 401
 
 
 @pytest.mark.asyncio
-async def test_tenant_isolation_read(
-    app_with_wpc: Quart, valid_tenant_token: str
-) -> None:
+async def test_tenant_isolation_read(app_with_wpc: Quart, valid_tenant_token: str) -> None:
     """Test that tenant A cannot read org units from tenant B (isolation).
 
     Args:

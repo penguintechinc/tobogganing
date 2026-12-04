@@ -5,15 +5,22 @@ firewall rules and port configurations. They are NOT part of the module system
 and run at the app level to bypass tenant/module prefixing.
 
 Auth: Bearer token validated against HEADEND_API_TOKEN environment variable.
+
+/auth/token, /auth/refresh, /auth/validate are pre-auth or machine-auth
+(the caller has no JWT yet, or presents only an opaque refresh token/the
+JWT being validated) and are rate limited per client IP, plus per hashed
+api_key for /auth/token, to defend against credential-guessing brute force
+(security-audit 2026-09-21, Dim 3 A04/A07). The raw api_key is never
+logged or stored -- only its SHA-256 hash is used as the rate-limit bucket
+key.
 """
 
 from __future__ import annotations
 
-import asyncio
 import hmac
 import os
 from datetime import datetime, timezone
-from typing import Any
+from typing import Any, Optional
 
 import structlog
 from quart import Blueprint, current_app, g, request
@@ -26,12 +33,18 @@ from hub_api.auth.middleware import (
     require_scope,
     require_tenant,
 )
-from hub_api.core import UserManager, CertificateManager
+from hub_api.core import CertificateManager, UserManager
 from hub_api.crypto.keys import KeyProvider
 from hub_api.db import get_db
 from hub_api.modules.sdwan.firewall.access_control import AccessControlManager
 from hub_api.modules.sdwan.network.port_manager import PortConfigManager
 from hub_api.modules.sdwan.orchestrator.cluster_manager import ClusterManager
+from hub_api.security.rate_limit import (
+    SlidingWindowRateLimiter,
+    hash_identifier,
+    ip_key,
+    rate_limited,
+)
 
 logger = structlog.get_logger()
 
@@ -39,6 +52,43 @@ logger = structlog.get_logger()
 # This keeps headend endpoints at EXACT flat paths
 # (e.g., /api/v1/firewall/rules, NOT /api/v1/sase/firewall/rules)
 headend_bp = Blueprint("headend", __name__, url_prefix="")
+
+# Env-configurable, always-on rate limits for the machine-auth endpoints
+# below (never PostHog-gated -- baseline security control, not a feature).
+_MACHINE_TOKEN_MAX = int(os.getenv("RATE_LIMIT_MACHINE_TOKEN_MAX", "20"))
+_MACHINE_TOKEN_WINDOW_SECS = int(os.getenv("RATE_LIMIT_MACHINE_TOKEN_WINDOW_SECS", "60"))
+_MACHINE_REFRESH_MAX = int(os.getenv("RATE_LIMIT_MACHINE_REFRESH_MAX", "30"))
+_MACHINE_REFRESH_WINDOW_SECS = int(os.getenv("RATE_LIMIT_MACHINE_REFRESH_WINDOW_SECS", "60"))
+_MACHINE_VALIDATE_MAX = int(os.getenv("RATE_LIMIT_MACHINE_VALIDATE_MAX", "60"))
+_MACHINE_VALIDATE_WINDOW_SECS = int(os.getenv("RATE_LIMIT_MACHINE_VALIDATE_WINDOW_SECS", "60"))
+
+_machine_token_ip_limiter = SlidingWindowRateLimiter(
+    _MACHINE_TOKEN_MAX, _MACHINE_TOKEN_WINDOW_SECS, "machine_token_ip"
+)
+_machine_token_key_limiter = SlidingWindowRateLimiter(
+    _MACHINE_TOKEN_MAX, _MACHINE_TOKEN_WINDOW_SECS, "machine_token_key"
+)
+_machine_refresh_ip_limiter = SlidingWindowRateLimiter(
+    _MACHINE_REFRESH_MAX, _MACHINE_REFRESH_WINDOW_SECS, "machine_refresh_ip"
+)
+_machine_validate_ip_limiter = SlidingWindowRateLimiter(
+    _MACHINE_VALIDATE_MAX, _MACHINE_VALIDATE_WINDOW_SECS, "machine_validate_ip"
+)
+
+
+async def _machine_token_api_key_key() -> Optional[str]:
+    """Per-api_key rate-limit bucket key for /auth/token: SHA-256(api_key).
+
+    Never logs or stores the raw api_key (security.md Token & Secret
+    Hygiene) -- only its hash is used to scope the bucket.
+    """
+    data = await request.get_json(silent=True)
+    if not data:
+        return None
+    api_key = data.get("api_key")
+    if not api_key or not isinstance(api_key, str):
+        return None
+    return hash_identifier(api_key)
 
 
 def _verify_headend_token(token: str | None) -> bool:
@@ -289,6 +339,11 @@ async def get_auth_public_key() -> tuple[dict[str, Any], int]:
 
 
 @headend_bp.route("/auth/token", methods=["POST"])
+@rate_limited(
+    (_machine_token_ip_limiter, ip_key),
+    (_machine_token_key_limiter, _machine_token_api_key_key),
+    event="machine_auth_token",
+)
 async def issue_auth_token() -> tuple[dict[str, Any], int]:
     """Issue JWT token for an authenticated cluster/client node.
 
@@ -343,10 +398,8 @@ async def issue_auth_token() -> tuple[dict[str, Any], int]:
         authenticated = False
         permissions = []
         metadata: dict[str, Any] = {}
-        tenant_id = "default"
-        authenticated_principal: Any = (
-            None  # Track authenticated principal for sub claim
-        )
+        tenant_id: str | None = None  # set only from the authenticated principal
+        authenticated_principal: Any = None  # Track authenticated principal for sub claim
 
         if node_type in ("kubernetes_node", "raw_compute"):
             # Authenticate cluster/headend nodes
@@ -358,9 +411,7 @@ async def issue_auth_token() -> tuple[dict[str, Any], int]:
                         authenticated_principal = cluster
                         permissions = ["headend", "proxy", "wireguard"]
                         metadata = {
-                            "cluster_id": (
-                                cluster.id if hasattr(cluster, "id") else str(cluster)
-                            ),
+                            "cluster_id": (cluster.id if hasattr(cluster, "id") else str(cluster)),
                             "region": getattr(cluster, "region", "unknown"),
                             "datacenter": getattr(cluster, "datacenter", "unknown"),
                         }
@@ -372,7 +423,13 @@ async def issue_auth_token() -> tuple[dict[str, Any], int]:
                         error=str(e),
                     )
             else:
-                logger.warning("cluster_manager_not_configured")
+                # Fail loud: a missing auth backend is a server misconfig,
+                # not a credential failure — never mask it as 401.
+                logger.error("cluster_manager_not_configured")
+                return (
+                    {"error": "Service unavailable: authentication backend not configured"},
+                    503,
+                )
 
         elif node_type in ("client_docker", "client_native"):
             # Authenticate client nodes
@@ -384,9 +441,7 @@ async def issue_auth_token() -> tuple[dict[str, Any], int]:
                         authenticated_principal = client
                         permissions = ["connect", "tunnel", "route"]
                         metadata = {
-                            "client_id": (
-                                client.id if hasattr(client, "id") else str(client)
-                            ),
+                            "client_id": (client.id if hasattr(client, "id") else str(client)),
                             "client_type": getattr(client, "type", "unknown"),
                             "cluster_id": getattr(client, "cluster_id", "unknown"),
                         }
@@ -398,7 +453,13 @@ async def issue_auth_token() -> tuple[dict[str, Any], int]:
                         error=str(e),
                     )
             else:
-                logger.warning("client_registry_not_configured")
+                # Fail loud: a missing auth backend is a server misconfig,
+                # not a credential failure — never mask it as 401.
+                logger.error("client_registry_not_configured")
+                return (
+                    {"error": "Service unavailable: authentication backend not configured"},
+                    503,
+                )
 
         if not authenticated:
             logger.warning(
@@ -411,6 +472,13 @@ async def issue_auth_token() -> tuple[dict[str, Any], int]:
                 401,
             )
 
+        if not tenant_id:
+            logger.warning("jwt_generation_missing_tenant", node_type=node_type)
+            return (
+                {"error": "Authentication failed: principal has no tenant"},
+                401,
+            )
+
         # Build JWT claims — use authenticated principal's id, not request body
         # (defense in depth: don't trust client-supplied node_id)
         principal_id = getattr(
@@ -418,7 +486,7 @@ async def issue_auth_token() -> tuple[dict[str, Any], int]:
         )  # Fall back to node_id if no id attr
 
         # Build machine JWT claims (includes jti, scope, tenant)
-        claims = build_machine_claims(
+        claims = build_machine_claims(  # nosec B106 - token_type is a JWT claim discriminator ("access"), not a credential
             sub_id=principal_id,
             node_type=node_type,
             tenant=tenant_id,
@@ -442,7 +510,7 @@ async def issue_auth_token() -> tuple[dict[str, Any], int]:
             )
 
         # Generate refresh token (24 hours) — rebuild from machine_claims with refresh type
-        refresh_claims = build_machine_claims(
+        refresh_claims = build_machine_claims(  # nosec B106 - token_type is a JWT claim discriminator ("refresh"), not a credential
             sub_id=principal_id,
             node_type=node_type,
             tenant=tenant_id,
@@ -455,9 +523,7 @@ async def issue_auth_token() -> tuple[dict[str, Any], int]:
         refresh_claims["permissions"] = " ".join(permissions)
         refresh_claims["metadata"] = metadata
         try:
-            refresh_token = await encode_access_token(
-                refresh_claims, key_provider, ttl_hours=24
-            )
+            refresh_token = await encode_access_token(refresh_claims, key_provider, ttl_hours=24)
         except ValueError as e:
             logger.error("refresh_token_encoding_failed", error=str(e))
             return (
@@ -500,6 +566,7 @@ async def issue_auth_token() -> tuple[dict[str, Any], int]:
 
 
 @headend_bp.route("/auth/refresh", methods=["POST"])
+@rate_limited((_machine_refresh_ip_limiter, ip_key), event="machine_auth_refresh")
 async def refresh_auth_token() -> tuple[dict[str, Any], int]:
     """Refresh JWT access token using refresh token with rotation.
 
@@ -519,7 +586,7 @@ async def refresh_auth_token() -> tuple[dict[str, Any], int]:
         - 500: {error: "..."} on server error
     """
     try:
-        from hub_api.auth.refresh import rotate_refresh, RefreshError
+        from hub_api.auth.refresh import RefreshError, rotate_refresh
         from hub_api.modules.sdwan.orchestrator.cluster_manager import ClusterManager
 
         data = await request.get_json()
@@ -548,13 +615,9 @@ async def refresh_auth_token() -> tuple[dict[str, Any], int]:
             )
 
         # Get or create cluster manager (use default tenant or extract from token)
-        db = current_app.config.get("DAL")
-        if not db:
-            logger.error("dal_not_configured")
-            return (
-                {"error": "Internal server error"},
-                500,
-            )
+        db = get_db()
+        if db is None:
+            return {"error": "Database unavailable"}, 500
 
         # Decode refresh token to get tenant
         claims = decode_token(refresh_token, key_provider)
@@ -565,7 +628,13 @@ async def refresh_auth_token() -> tuple[dict[str, Any], int]:
                 401,
             )
 
-        tenant_id = claims.get("tenant", "default")
+        tenant_id = claims.get("tenant")
+        if not tenant_id:
+            logger.warning("refresh_token_missing_tenant")
+            return (
+                {"error": "Unauthorized: missing tenant claim"},
+                401,
+            )
         cluster_manager = ClusterManager(db, tenant_id)
 
         # Perform token rotation with replay protection
@@ -678,6 +747,7 @@ async def list_clusters_flat() -> tuple[dict[str, Any], int]:
 
 
 @headend_bp.route("/auth/validate", methods=["POST"])
+@rate_limited((_machine_validate_ip_limiter, ip_key), event="machine_auth_validate")
 async def validate_auth_token() -> tuple[dict[str, Any], int]:
     """Validate a JWT token and return its payload.
 
@@ -725,9 +795,7 @@ async def validate_auth_token() -> tuple[dict[str, Any], int]:
                 "node_type": claims.get("node_type"),
                 "tenant": claims.get("tenant"),
                 "permissions": (
-                    claims.get("permissions", "").split()
-                    if claims.get("permissions")
-                    else []
+                    claims.get("permissions", "").split() if claims.get("permissions") else []
                 ),
                 "metadata": claims.get("metadata", {}),
                 "expires_at": claims.get("exp"),

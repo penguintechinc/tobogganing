@@ -23,7 +23,7 @@ class WireGuardPeer:
     node_id: str
     public_key: str
     ip_address: str
-    tenant_id: str = "default"
+    tenant_id: str
 
 
 class WireGuardKeyManager:
@@ -62,7 +62,7 @@ class WireGuardKeyManager:
         return self._initialized
 
     async def generate_wireguard_keys(
-        self, node_id: str, node_type: str, tenant_id: str = "default"
+        self, node_id: str, node_type: str, tenant_id: str
     ) -> Dict[str, str]:
         """
         Generate WireGuard key pair for a node.
@@ -120,9 +120,7 @@ class WireGuardKeyManager:
             logger.error("Failed to generate WireGuard keys", node_id=node_id, error=str(e))
             raise
 
-    async def get_all_wireguard_peers(
-        self, tenant_id: str = "default"
-    ) -> List[Dict[str, str]]:
+    async def get_all_wireguard_peers(self, tenant_id: str) -> List[Dict[str, str]]:
         """
         Get WireGuard peers for a specific tenant.
 
@@ -142,9 +140,7 @@ class WireGuardKeyManager:
             if peer.tenant_id == tenant_id
         ]
 
-    async def revoke_wireguard_keys(
-        self, node_id: str, tenant_id: str = "default"
-    ) -> bool:
+    async def revoke_wireguard_keys(self, node_id: str, tenant_id: str) -> bool:
         """
         Revoke WireGuard keys for a node in a specific tenant.
 
@@ -238,4 +234,6 @@ class WireGuardKeyManager:
             attempt += 1
 
         # Exhausted retries without finding collision-free IP
-        raise RuntimeError(f"Failed to allocate collision-free IP for node {node_id} after {max_attempts} attempts")
+        raise RuntimeError(
+            f"Failed to allocate collision-free IP for node {node_id} after {max_attempts} attempts"
+        )

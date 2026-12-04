@@ -3,15 +3,40 @@
 
 namespace: tobogganing
 
+## Shared image defaults, auto-injected by Helm into every sub-chart as
+## `.Values.global.*` (netsvcs-dns/node-agent/SASE tools). Per-service
+## `image.repository`/`image.tag` remain authoritative and always take
+## precedence — `global.image.pullPolicy` is the only field actually
+## consumed as a fallback today (see hub-api/hub-router/hub-webui/
+## node-agent/netsvcs-dns templates); registry/tag are declared here for
+## documentation/future consolidation, not yet wired as overrides.
+global:
+  image:
+    registry: ghcr.io/penguintechinc/tobogganing
+    tag: ""
+    pullPolicy: IfNotPresent
+
 ## Hub API Service
 hubApi:
   image:
-    repository: tobogganing/hub-api
+    repository: ghcr.io/penguintechinc/tobogganing/hub-api
     tag: latest
+    digest: ""  # Set (sha256:...) for production — see values-production.yaml
     pullPolicy: IfNotPresent
   replicas: 2
   port: 8080
   grpcPort: 50051
+  ## Externally-reachable base URL enrolled SD-WAN clusters call back to
+  ## for JWT validation — fail-closed (hub_api/modules/sdwan/api/clusters.py
+  ## _manager_url() raises RuntimeError, surfaced as a 500, if unset;
+  ## deliberately not derived from the request Host header). Override per
+  ## environment to that environment's ingress URL + /api below.
+  managerUrl: ""
+  ## REST CORS allow-list + live-test WebSocket Origin allowlist
+  ## (comma-separated). hub_api/config/__init__.py defaults to
+  ## http://localhost:3000 if unset; override per environment to the real
+  ## portal origin(s) below.
+  corsOrigins: "http://localhost:3000"
   resources:
     requests:
       memory: "256Mi"
@@ -45,8 +70,9 @@ hubApi:
 ## Hub Router Service
 hubRouter:
   image:
-    repository: tobogganing/hub-router
+    repository: ghcr.io/penguintechinc/tobogganing/hub-router
     tag: latest
+    digest: ""  # Set (sha256:...) for production — see values-production.yaml
     pullPolicy: IfNotPresent
   replicas: 1
   ports:
@@ -60,6 +86,22 @@ hubRouter:
     limits:
       memory: "1Gi"
       cpu: "1000m"
+  ## ROOT EXCEPTION (approved): NET_ADMIN for WireGuard TUN/iptables;
+  ## process is otherwise non-root — services/hub-router/Dockerfile itself
+  ## sets `USER wireguard` (non-root) as the image default; this chart
+  ## overrides to root only because entrypoint.sh performs operations that
+  ## need more than NET_ADMIN alone: `chown wireguard:wireguard
+  ## /etc/wireguard/wg0.key` (requires CAP_CHOWN even to re-assert existing
+  ## ownership — Linux chown(2) gates on capability, not on whether the
+  ## owner is actually changing) and writes non-namespaced net.core.*
+  ## sysctls (rmem_max/wmem_max/netdev_max_backlog) that aren't grantable
+  ## via a scoped capability from inside a container. Fixing either
+  ## requires an entrypoint.sh change (out of scope for this chart) before
+  ## this can drop to a non-root uid + capability-only securityContext.
+  ## SYS_MODULE removed (was here previously, undocumented): no modprobe
+  ## call exists in entrypoint.sh or wireguard/scripts/*.sh — wg-quick +
+  ## wireguard-tools operate against the host's mainline kernel WireGuard
+  ## support without loading a module from inside the container.
   securityContext:
     runAsNonRoot: false
     runAsUser: 0
@@ -67,7 +109,6 @@ hubRouter:
     capabilities:
       add:
         - NET_ADMIN
-        - SYS_MODULE
   probes:
     liveness:
       exec:
@@ -91,12 +132,25 @@ hubRouter:
       value: "1"
     - name: net.ipv4.conf.all.src_valid_mark
       value: "1"
+  ## Session-signing secret for hub-router's own OAuth2/SAML2 SSO session
+  ## JWTs — only consumed when auth.type=oauth2|saml2 (default auth.type
+  ## is "jwt", which does not need this). Fail-closed:
+  ## services/hub-router/proxy/bootstrap.go refuses to start SSO without
+  ## it; must be >=32 bytes (proxy/auth/provider.go
+  ## minSessionSigningKeyBytes). Rendered into a Secret by
+  ## templates/hub-router-signing.yaml, gated with `required` — NEVER commit
+  ## a real value to a values file. Alpha gets a throwaway dev-only value
+  ## (values-alpha.yaml); beta/gamma/production leave this unset and inject
+  ## via `--set hubRouter.sessionSigningKey=...` from a CI-managed secret
+  ## at deploy time — omitting it fails the Helm render on purpose.
+  sessionSigningKey: ""
 
 ## Hub WebUI Service
 hubWebui:
   image:
-    repository: tobogganing/hub-webui
+    repository: ghcr.io/penguintechinc/tobogganing/hub-webui
     tag: latest
+    digest: ""  # Set (sha256:...) for production — see values-production.yaml
     pullPolicy: IfNotPresent
   replicas: 2
   port: 80
@@ -135,6 +189,12 @@ redis:
   image:
     repository: redis
     tag: 7-bookworm
+    ## External image — SHA256 digest mandatory in ALL environments
+    ## (critical-rules.md Dependency Pinning). Verified via
+    ## `docker buildx imagetools inspect redis:7-bookworm`
+    ## (2026-09-25) — this is the multi-arch image-index digest, not a
+    ## single-platform manifest digest, so amd64/arm64 both resolve.
+    digest: "sha256:c6eabf748fc7a61dbb5a705c78bcf3d6377b1127a97d0ce965c11c44ba46896f"
     pullPolicy: IfNotPresent
   replicas: 1
   port: 6379
@@ -187,6 +247,13 @@ autoscaling:
     minReplicas: 2
     maxReplicas: 10
     targetCPUUtilizationPercentage: 70
+  ## hubRouter.replicas (below) is used verbatim when autoscaling.enabled is
+  ## false; when true, templates/hub-router-deployment.yaml omits `replicas`
+  ## and templates/hpa.yaml's hub-router HorizontalPodAutoscaler takes over.
+  hubRouter:
+    minReplicas: 2
+    maxReplicas: 10
+    targetCPUUtilizationPercentage: 70
 
 ## Monitoring
 monitoring:
@@ -196,6 +263,33 @@ monitoring:
   grafana:
     enabled: true
 
+## Pod Disruption Budgets — one per core Deployment/DaemonSet (hub-api,
+## hub-router, hub-webui here; netsvcs-dns/node-agent/testserver have their
+## own equivalent block in charts/*/values.yaml). maxUnavailable (not
+## minAvailable) so a single-replica alpha/beta/gamma deployment can still
+## be voluntarily evicted — minAvailable >= replica count would deadlock
+## every node drain/cluster upgrade for those environments.
+podDisruptionBudget:
+  enabled: true
+  maxUnavailable: 1
+
+## Cluster Security Baseline — Tetragon TracingPolicy (enforced, not
+## observe-only). Scoped per-component in templates/tracingpolicy.yaml —
+## each object allowlists only that component's own runtime binary
+## (devops-kubernetes.md "Cluster Security Baseline": a policy loose enough
+## to cover every service stops covering any of them). netsvcs-dns/
+## node-agent/testserver ship their own equivalent in charts/*/templates/.
+tracingPolicy:
+  enabled: true
+
+## Cluster Security Baseline — Pod Security Admission (restricted).
+## Rendered onto the namespace in templates/namespace.yaml.
+podSecurityAdmission:
+  enabled: true
+  enforce: restricted
+  audit: restricted
+  warn: restricted
+
 ## Service Account
 serviceAccount:
   create: true
@@ -203,12 +297,89 @@ serviceAccount:
   annotations: {}
 
 ## Config
+## Non-secret application config for hub-api/hub-router/hub-webui, rendered
+## into the shared `<fullname>-config` ConfigMap (templates/settings.yaml)
+## and consumed via `envFrom.configMapRef` — see hub_api/config/__init__.py
+## for the full env var contract. MANAGER_URL/CORS_ORIGINS are sourced from
+## hubApi.managerUrl/hubApi.corsOrigins above (single source, not repeated
+## here); HUB_ROUTER_COUNT is sourced from hubRouter.replicas.
 config:
+  env: "development"
   logLevel: info
+  dbType: "sqlite"
+  dbHost: "localhost"
+  dbPort: 5432
+  dbName: "tobogganing"
+  dbUser: "tobogganing"
+  dbPoolSize: 10
+  jwtExpirationHours: 24
+  posthogHost: "https://license.penguintech.io"
+  productName: "tobogganing"
+  ## Legacy/informational — not consumed by any template yet.
   hubApiUrl: "http://hub-api:8080"
   hubRouterMetricsUrl: "http://hub-router:9090"
   redisUrl: "redis://redis:6379"
-  dbType: "sqlite"
+
+## Secrets consumed via `envFrom.secretRef` into the shared
+## `<fullname>-secrets` Secret (templates/credentials.yaml). NEVER commit a
+## real value here — alpha gets a throwaway dev-only placeholder
+## (values-alpha.yaml, gitleaks-clean); beta/gamma/production leave these
+## unset so the `required` gate in templates/credentials.yaml fails the
+## render unless injected via `--set secrets.*=...` from a CI-managed
+## secret at deploy time. Mirrors hubRouter.sessionSigningKey /
+## templates/hub-router-signing.yaml.
+secrets:
+  dbPass: ""
+  licenseKey: ""
+  posthogKey: ""
+
+## ---------------------------------------------------------------------
+## netsvcs-dns + node-agent (squawk -> netsvcs merge, P5-C)
+## ---------------------------------------------------------------------
+## Core sub-charts, ON by default — relocated from
+## engines/netsvcs-dns/k8s/helm and k8s/helm/node-agent (see Chart.yaml).
+## Overrides here are merged into each sub-chart's own values.yaml/
+## values-<env>.yaml defaults via standard Helm dependency value passing
+## (parent `netsvcs-dns:`/`node-agent:` key -> sub-chart root). See
+## charts/netsvcs-dns/values.yaml and charts/node-agent/values.yaml for
+## the full field set (env, probes, securityContext, etc.) not repeated
+## here.
+
+## DNS resolver fleet-node (DoH/DoT) DaemonSet — talks to hub-api over
+## gRPC :50051 for CheckIOC lookups and config-sync (see
+## templates/networkpolicy.yaml allow-netsvcs-grpc rules).
+netsvcs-dns:
+  enabled: true
+  image:
+    repository: ghcr.io/penguintechinc/tobogganing/netsvcs-dns
+    tag: latest
+    digest: ""  # Set (sha256:...) for production — see values-production.yaml
+
+## Unified Rust DaemonSet (SASE connectivity + netsvcs-edge DNS/DHCP/NTP)
+## — control-plane calls to hub-api over gRPC :50051 (see
+## templates/networkpolicy.yaml allow-netsvcs-grpc rules). Keeps its own
+## NET_ADMIN/NET_BIND_SERVICE root exception and :53 binding — see
+## charts/node-agent/values.yaml nodeAgent.securityContext.
+node-agent:
+  enabled: true
+  image:
+    repository: ghcr.io/penguintechinc/tobogganing/node-agent
+    tag: beta-1724152800
+    digest: ""  # Set (sha256:...) for production — see values-production.yaml
+
+## WaddlePerf testserver Go engine (data-plane target for
+## hub_api/modules/perftest_cluster — http/tcp/udp/icmp/traceroute +
+## speedtest/throughput tests). Default ON: without it, intra-cluster perf
+## tests have no engine to hit. See charts/testserver/values.yaml for the
+## full field set and KNOWN GAP notes (no bundled MariaDB — must be
+## provisioned separately; ping/traceroute binaries missing from the
+## Dockerfile runtime image affect ICMP/traceroute test types only).
+testserver:
+  enabled: true
+  image:
+    repository: ghcr.io/penguintechinc/tobogganing/testserver
+    tag: latest
+    digest: ""  # Set (sha256:...) for production — see values-production.yaml
 
 ## ---------------------------------------------------------------------
 ## Optional out-of-band analysis tools (SASE Slice D adapters)

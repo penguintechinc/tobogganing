@@ -2,6 +2,8 @@ package auth
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"fmt"
 	"net/http"
 	"strings"
@@ -10,18 +12,30 @@ import (
 	"github.com/coreos/go-oidc/v3/oidc"
 	"github.com/gin-gonic/gin"
 	"github.com/golang-jwt/jwt/v5"
+	log "github.com/sirupsen/logrus"
 	"golang.org/x/oauth2"
 )
 
 type OAuth2Provider struct {
-	config       *oauth2.Config
-	oidcProvider *oidc.Provider
-	verifier     *oidc.IDTokenVerifier
-	issuer       string
-	clientID     string
+	config            *oauth2.Config
+	oidcProvider      *oidc.Provider
+	verifier          *oidc.IDTokenVerifier
+	issuer            string
+	clientID          string
+	sessionSigningKey []byte
 }
 
-func NewOAuth2Provider(issuer, clientID, clientSecret string) (*OAuth2Provider, error) {
+// NewOAuth2Provider constructs an OAuth2/OIDC auth provider. sessionSigningKey
+// is a dedicated, high-entropy server secret used exclusively to sign and
+// verify the proxy's own session JWT — it must never be the OAuth2 client_id
+// (public, present in the /authorize redirect URL) or client_secret (a
+// different trust boundary: IdP token-exchange credential, not a session key).
+func NewOAuth2Provider(issuer, clientID, clientSecret, sessionSigningKey string) (*OAuth2Provider, error) {
+	signingKey, err := validateSessionSigningKey(sessionSigningKey)
+	if err != nil {
+		return nil, fmt.Errorf("oauth2 provider: %w", err)
+	}
+
 	ctx := context.Background()
 
 	provider, err := oidc.NewProvider(ctx, issuer)
@@ -42,17 +56,23 @@ func NewOAuth2Provider(issuer, clientID, clientSecret string) (*OAuth2Provider, 
 	})
 
 	return &OAuth2Provider{
-		config:       config,
-		oidcProvider: provider,
-		verifier:     verifier,
-		issuer:       issuer,
-		clientID:     clientID,
+		config:            config,
+		oidcProvider:      provider,
+		verifier:          verifier,
+		issuer:            issuer,
+		clientID:          clientID,
+		sessionSigningKey: signingKey,
 	}, nil
 }
 
 func (p *OAuth2Provider) LoginHandler() gin.HandlerFunc {
 	return func(c *gin.Context) {
-		state := generateState()
+		state, err := generateState()
+		if err != nil {
+			log.Errorf("failed to generate OAuth2 state: %v", err)
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "internal error"})
+			return
+		}
 		c.SetCookie("oauth_state", state, 300, "/", "", true, true)
 
 		url := p.config.AuthCodeURL(state)
@@ -120,7 +140,7 @@ func (p *OAuth2Provider) CallbackHandler() gin.HandlerFunc {
 			"exp":    time.Now().Add(24 * time.Hour).Unix(),
 		})
 
-		tokenString, err := sessionToken.SignedString([]byte(p.clientID))
+		tokenString, err := sessionToken.SignedString(p.sessionSigningKey)
 		if err != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to create session"})
 			return
@@ -143,7 +163,7 @@ func (p *OAuth2Provider) ValidateToken(tokenString string) (*User, error) {
 		if _, ok := token.Method.(*jwt.SigningMethodHMAC); !ok {
 			return nil, fmt.Errorf("unexpected signing method: %v", token.Header["alg"])
 		}
-		return []byte(p.clientID), nil
+		return p.sessionSigningKey, nil
 	})
 
 	if err != nil {
@@ -188,7 +208,18 @@ func (p *OAuth2Provider) GetUser(c *gin.Context) (*User, error) {
 	return p.ValidateToken(cookie)
 }
 
-func generateState() string {
-	// In production, use a cryptographically secure random generator
-	return fmt.Sprintf("%d", time.Now().UnixNano())
+// generateState returns a cryptographically secure random token used as the
+// OAuth2 "state" parameter (and, via SAML2Provider.LoginHandler, the SAML
+// AuthnRequest ID) — both are anti-CSRF/replay correlation values and must
+// never be derived from a predictable source like a timestamp. On RNG
+// failure this fails closed (returns an error) rather than falling back to a
+// guessable value — crypto/rand.Read only fails on catastrophic system
+// misconfiguration, and a predictable state defeats the CSRF protection it
+// exists to provide.
+func generateState() (string, error) {
+	buf := make([]byte, 32)
+	if _, err := rand.Read(buf); err != nil {
+		return "", fmt.Errorf("failed to generate secure random state: %w", err)
+	}
+	return hex.EncodeToString(buf), nil
 }

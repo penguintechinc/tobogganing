@@ -7,7 +7,8 @@ import logging
 import os
 
 import sqlalchemy as sa
-from quart import Quart
+from penguintechinc_utils.logging import configure_logging, configure_logging_from_env, get_logger
+from quart import Quart, Response
 from quart_cors import cors
 from quart_schema import QuartSchema
 
@@ -15,12 +16,13 @@ from hub_api.cache import CacheClient
 from hub_api.config import Config, build_db_uri
 from hub_api.config.readiness import validate_prod_readiness
 from hub_api.crypto.secrets import SecretEncryptor, set_encryptor
-from hub_api.crypto.selection import build_signing_provider, build_data_key_provider
-from hub_api.db import init_dal, get_db
+from hub_api.crypto.selection import build_data_key_provider, build_signing_provider
+from hub_api.db import get_db, init_dal
 from hub_api.registry import ModuleContext, ModuleRegistry
 from hub_api.registry.contract import Entitlement
+from hub_api.telemetry import init_metrics, init_otel, instrument_sqlalchemy_engine
 
-logger = logging.getLogger(__name__)
+logger = get_logger(__name__)
 
 
 def create_app(config: Config | None = None) -> Quart:
@@ -40,30 +42,65 @@ def create_app(config: Config | None = None) -> Quart:
     app = Quart(__name__)
 
     # Load configuration
+    # nosemgrep: python.flask.security.audit.hardcoded-config.avoid_hardcoded_config_TESTING -- value is explicitly False (safe prod default); rule can't see the value
     app.config["TESTING"] = False
     app.config["PRODUCT_NAME"] = config.product_name
 
+    # Cap request body size (this is a JSON API; no file uploads). Prevents
+    # unbounded-body memory/DoS on any endpoint that calls request.get_json().
+    app.config["MAX_CONTENT_LENGTH"] = 1 * 1024 * 1024  # 1 MiB
+
     # Initialize QuartSchema for OpenAPI spec generation (disable auto-mounted routes)
     # We implement custom /openapi.json (auth-gated) and /docs/public (login-only)
+    from quart_schema import HttpSecurityScheme
+
     QuartSchema(
         app,
         openapi_path=None,
         swagger_ui_path=None,
         redoc_ui_path=None,
         scalar_ui_path=None,
+        security_schemes={
+            "BearerAuth": HttpSecurityScheme(
+                scheme="bearer",
+                bearer_format="JWT",
+            )
+        },
     )
 
-    # Configure logging
-    logging.basicConfig(level=config.log_level)
+    # Configure structured, auto-sanitizing logging via penguin-utils. Routes
+    # every structlog call site (existing and new) through the shared
+    # processor chain -- PII/secret redaction, ISO timestamps, JSON in
+    # non-dev envs -- instead of the forbidden hand-rolled
+    # logging.basicConfig(). configure_logging_from_env() additionally wires
+    # any CloudWatch/GCP/Kafka log sinks declared via env vars.
+    log_level = getattr(logging, config.log_level.upper(), logging.INFO)
+    configure_logging(
+        level=log_level,
+        json_output=config.env != "dev",
+        sinks=configure_logging_from_env(),
+    )
 
-    # Configure CORS
+    # Configure CORS. allow_credentials=True is required for the browser
+    # cookie-based auth flow (HttpOnly access/refresh/CSRF cookies set by
+    # /api/v1/auth/login and /refresh-token) — the browser will not send or
+    # accept cookies on a cross-origin fetch/XHR without it, and per the CORS
+    # spec this must never be paired with a wildcard origin (cors_origins is
+    # a concrete allowlist, never "*").
     cors_origins = [origin.strip() for origin in config.cors_origins.split(",")]
-    cors(app, allow_origin=cors_origins)
+    cors(app, allow_origin=cors_origins, allow_credentials=True)
+
+    # Telemetry: Prometheus /metrics (always on) + OTLP traces/metrics/logs
+    # (env-gated, no-op when OTEL_EXPORTER_OTLP_ENDPOINT is unset). Must run
+    # before blueprint registration so every route's request/response is
+    # covered by the before/after_request hooks.
+    init_metrics(app)
+    init_otel(app, config)
 
     # Register core API blueprints
     from hub_api.api.auth_routes import auth_bp
-    from hub_api.api.portal_routes import portal_bp
     from hub_api.api.headend_routes import headend_bp
+    from hub_api.api.portal_routes import portal_bp
     from hub_api.core.api import certs_blueprint, jwt_blueprint
 
     app.register_blueprint(auth_bp)
@@ -92,9 +129,7 @@ def create_app(config: Config | None = None) -> Quart:
     app.registry = registry  # type: ignore[attr-defined]
 
     # Register core-level entitlements and flags
-    registry.register_entitlements(
-        [Entitlement(feature="hub_api.external_kms", tier="enterprise")]
-    )
+    registry.register_entitlements([Entitlement(feature="hub_api.external_kms", tier="enterprise")])
     registry._flags.append("tobogganing.hub_api.external_kms")
 
     # Import and register modules from hub_api.modules
@@ -143,23 +178,52 @@ def create_app(config: Config | None = None) -> Quart:
         for warning in readiness_warnings:
             logger.warning(warning)
 
+        # gRPC: HubAuthKeyService (SSO relocation PR-1, design doc §6) --
+        # dual-served alongside the existing REST GET /api/v1/auth/public-key
+        # poll (hub_api/api/headend_routes.py); intra-cluster only,
+        # SPIFFE-ready mTLS when HUBAUTH_GRPC_TLS_CERT_PATH/KEY_PATH are
+        # configured. FATAL on failure (fail-loud): startup aborts. REST is the key-fetch
+        # transport hub-router uses until it migrates onto this RPC (PR-2).
+        try:
+            from hub_api.api.grpc.hubauth_server import create_hubauth_grpc_server
+
+            hubauth_grpc_server = await create_hubauth_grpc_server(app.config.get("KEY_PROVIDER"))
+            await hubauth_grpc_server.start()
+            app.hubauth_grpc_server = hubauth_grpc_server  # type: ignore[attr-defined]
+            logger.info("hubauth_grpc_server_started")
+        except Exception as e:
+            logger.error(f"Failed to start hubauth gRPC server: {e}")
+            raise RuntimeError(
+                "hub-api startup aborted: hubauth gRPC server failed to start"
+            ) from e
+
         if get_db is not None:
             db = get_db()
             app.db = db  # type: ignore[attr-defined]
             # Apply registry to app with the module context
-            ctx = ModuleContext(
-                config=config, db=db, key_provider=app.config.get("KEY_PROVIDER")
-            )
+            ctx = ModuleContext(config=config, db=db, key_provider=app.config.get("KEY_PROVIDER"))
             registry.apply_to(app, ctx)
+
+            # DB query spans (no-op when OTel is disabled; never fatal)
+            instrument_sqlalchemy_engine(app, db.engine)
+
+            # Backfill security-scan jobs for every existing tenant (idempotent).
+            # Logged loudly on failure; the hourly beat sweep retries.
+            try:
+                from hub_api.modules.sase.security.scanner.tasks import (
+                    ensure_scan_jobs_for_all_tenants,
+                )
+
+                await ensure_scan_jobs_for_all_tenants(db)
+            except Exception:
+                logger.error("security_scan_jobs_backfill_failed", exc_info=True)
 
             # Initialize the global encryptor from the selected data key provider
             try:
                 data_key_provider = build_data_key_provider(registry)
                 encryptor = SecretEncryptor(data_key_provider.get_data_key())
                 set_encryptor(encryptor)
-                logger.info(
-                    f"Initialized encryptor: {type(data_key_provider).__name__}"
-                )
+                logger.info(f"Initialized encryptor: {type(data_key_provider).__name__}")
             except Exception as e:
                 logger.error(f"Failed to initialize encryptor: {e}")
                 raise
@@ -190,9 +254,7 @@ def create_app(config: Config | None = None) -> Quart:
                                 await asyncio.sleep(3600)  # 1 hour
                                 success = await reporter.report()
                                 if not success:
-                                    logger.warning(
-                                        "Usage report failed (will retry in 1h)"
-                                    )
+                                    logger.warning("Usage report failed (will retry in 1h)")
                             except asyncio.CancelledError:
                                 logger.info("Hourly keepalive task cancelled")
                                 break
@@ -203,14 +265,20 @@ def create_app(config: Config | None = None) -> Quart:
                     app.keepalive_task = asyncio.create_task(hourly_keepalive())  # type: ignore[attr-defined]
                     logger.info("Usage reporter initialized with hourly keepalive")
                 else:
-                    logger.warning(
-                        "License client not available; usage reporting disabled"
-                    )
+                    logger.warning("License client not available; usage reporting disabled")
             except Exception as e:
                 logger.error(f"Failed to initialize usage reporter: {e}")
                 # Non-fatal; continue startup
 
             logger.info("Services initialized on app startup")
+
+    @app.after_serving
+    async def teardown_services() -> None:
+        """Gracefully stop background services started in setup_services."""
+        hubauth_grpc_server = getattr(app, "hubauth_grpc_server", None)
+        if hubauth_grpc_server is not None:
+            await hubauth_grpc_server.stop(grace=5)
+            logger.info("hubauth_grpc_server_stopped")
 
     # Liveness probe endpoint (lightweight, no dependencies)
     @app.route("/health", methods=["GET"])
@@ -312,15 +380,9 @@ def create_app(config: Config | None = None) -> Quart:
                                                 {
                                                     "type": "object",
                                                     "properties": {
-                                                        "access_token": {
-                                                            "type": "string"
-                                                        },
-                                                        "refresh_token": {
-                                                            "type": "string"
-                                                        },
-                                                        "expires_in": {
-                                                            "type": "integer"
-                                                        },
+                                                        "access_token": {"type": "string"},
+                                                        "refresh_token": {"type": "string"},
+                                                        "expires_in": {"type": "integer"},
                                                         "token_type": {
                                                             "type": "string",
                                                             "enum": ["Bearer"],
@@ -382,168 +444,37 @@ def create_app(config: Config | None = None) -> Quart:
         # Validate authentication token
         token_valid = await _validate_and_store_token()
         if not token_valid:
-            error_resp = {
-                "error": "Unauthorized: missing or invalid token"
-            }
+            error_resp = {"error": "Unauthorized: missing or invalid token"}
             return error_resp, 401
 
-        # For now, return a placeholder full spec.
-        # In production, this would be generated via quart-schema or auto-generated.
-        full_spec = {
-            "openapi": "3.1.0",
-            "info": {
-                "title": app.config.get("PRODUCT_NAME", "Hub API"),
-                "version": "1.0.0",
-                "description": (
-                    "Complete Hub API specification. Includes all endpoints, "
-                    "schemas, and authentication requirements."
-                ),
-            },
-            "servers": [
-                {"url": "https://hub.penguintech.io", "description": "Production"},
-                {"url": "http://localhost:5000", "description": "Local development"},
-            ],
-            "paths": {
-                "/api/v1/auth/login": {
-                    "post": {
-                        "summary": "Login with email and password",
-                        "operationId": "loginUser",
-                        "tags": ["Authentication"],
-                        "security": [],  # No auth required for login
-                        "requestBody": {
-                            "required": True,
-                            "content": {
-                                "application/json": {
-                                    "schema": {
-                                        "type": "object",
-                                        "properties": {
-                                            "email": {
-                                                "type": "string",
-                                                "format": "email",
-                                            },
-                                            "password": {
-                                                "type": "string",
-                                                "format": "password",
-                                            },
-                                            "mfa_token": {
-                                                "type": "string",
-                                            },
-                                        },
-                                        "required": ["email", "password"],
-                                    }
-                                }
-                            },
-                        },
-                        "responses": {
-                            "200": {"description": "Login successful or MFA required"},
-                            "401": {"description": "Invalid credentials"},
-                        },
-                    }
-                },
-                "/api/v1/auth/refresh": {
-                    "post": {
-                        "summary": "Refresh access token",
-                        "operationId": "refreshToken",
-                        "tags": ["Authentication"],
-                        "security": [],
-                        "requestBody": {
-                            "required": True,
-                            "content": {
-                                "application/json": {
-                                    "schema": {
-                                        "type": "object",
-                                        "properties": {
-                                            "refresh_token": {"type": "string"},
-                                        },
-                                        "required": ["refresh_token"],
-                                    }
-                                }
-                            },
-                        },
-                        "responses": {
-                            "200": {"description": "Token refreshed successfully"},
-                            "401": {"description": "Invalid or expired refresh token"},
-                        },
-                    }
-                },
-                "/api/v1/auth/logout": {
-                    "post": {
-                        "summary": "Logout and revoke tokens",
-                        "operationId": "logoutUser",
-                        "tags": ["Authentication"],
-                        "security": [],
-                        "requestBody": {
-                            "required": True,
-                            "content": {
-                                "application/json": {
-                                    "schema": {
-                                        "type": "object",
-                                        "properties": {
-                                            "refresh_token": {"type": "string"},
-                                        },
-                                        "required": ["refresh_token"],
-                                    }
-                                }
-                            },
-                        },
-                        "responses": {
-                            "204": {"description": "Logout successful"},
-                        },
-                    }
-                },
-                "/health": {
-                    "get": {
-                        "summary": "Liveness probe",
-                        "operationId": "healthCheck",
-                        "tags": ["Health"],
-                        "security": [],
-                        "responses": {
-                            "200": {
-                                "description": "Service is healthy",
-                                "content": {
-                                    "application/json": {
-                                        "schema": {
-                                            "type": "object",
-                                            "properties": {
-                                                "status": {"type": "string", "enum": ["healthy"]},
-                                            },
-                                        }
-                                    }
-                                },
-                            }
-                        },
-                    }
-                },
-                "/ready": {
-                    "get": {
-                        "summary": "Readiness probe",
-                        "operationId": "readinessCheck",
-                        "tags": ["Health"],
-                        "security": [],
-                        "responses": {
-                            "200": {
-                                "description": "Service is ready",
-                            },
-                            "503": {
-                                "description": "Service is not ready",
-                            },
-                        },
-                    }
-                },
-            },
-            "components": {
-                "securitySchemes": {
-                    "BearerAuth": {
-                        "type": "http",
-                        "scheme": "bearer",
-                        "bearerFormat": "JWT",
-                        "description": "JWT access token obtained from /api/v1/auth/login",
-                    }
-                }
-            },
-            "security": [{"BearerAuth": []}],
-        }
+        # Generated by quart-schema from the registered routes and their
+        # @validate_request/@validate_response models (same source as
+        # openapi/v1.yaml via `make openapi`).
+        from hub_api.openapi_spec import build_spec
+
+        full_spec = await build_spec(app)
         return full_spec, 200
+
+    # Security headers on every response. This is a JSON API (no HTML
+    # rendering), so the CSP is intentionally maximally restrictive.
+    @app.after_request
+    async def set_security_headers(response: Response) -> Response:
+        """Attach baseline security headers to every response.
+
+        Args:
+            response: The outgoing Quart response.
+
+        Returns:
+            The same response with security headers set.
+        """
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["X-Frame-Options"] = "DENY"
+        response.headers["Content-Security-Policy"] = "default-src 'none'; frame-ancestors 'none'"
+        response.headers["Strict-Transport-Security"] = (
+            "max-age=63072000; includeSubDomains; preload"
+        )
+        response.headers["Referrer-Policy"] = "no-referrer"
+        return response
 
     # Error handlers
     @app.errorhandler(404)

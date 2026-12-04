@@ -1,21 +1,58 @@
 """Enrollment REST API blueprint for WaddlePerf cluster."""
+
 from __future__ import annotations
 
+import os
 from datetime import datetime, timezone
-from typing import Any
+from typing import Any, Optional
 
 import structlog
 from quart import Blueprint, request
 
 from hub_api.auth.middleware import current_claims, require_scope, require_tenant
 from hub_api.db import get_db
-from hub_api.entitlements.gate import require_feature, _is_licensed_for_tier, TIER_PROFESSIONAL
+from hub_api.entitlements.gate import TIER_PROFESSIONAL, _is_licensed_for_tier, require_feature
 from hub_api.modules.perftest_cluster.services.device_manager import DeviceManager
-from hub_api.modules.perftest_cluster.services.enrollment_manager import EnrollmentManager
+from hub_api.modules.perftest_cluster.services.enrollment_manager import (
+    EnrollmentManager,
+    verify_secret_any_tenant,
+)
+from hub_api.security.rate_limit import (
+    SlidingWindowRateLimiter,
+    hash_identifier,
+    ip_key,
+    rate_limited,
+)
 
 logger = structlog.get_logger()
 
 blueprint = Blueprint("wpc_enrollment", __name__, url_prefix="/enrollment")
+
+# Env-configurable, always-on rate limit for the public /enroll bootstrap
+# endpoint (never PostHog-gated -- baseline security control, not a
+# feature). Modest ceiling: legitimate enrollment is a rare, deliberate
+# per-device action, unlike login/token refresh.
+_ENROLL_MAX = int(os.getenv("RATE_LIMIT_ENROLL_MAX", "5"))
+_ENROLL_WINDOW_SECS = int(os.getenv("RATE_LIMIT_ENROLL_WINDOW_SECS", "60"))
+
+_enroll_ip_limiter = SlidingWindowRateLimiter(_ENROLL_MAX, _ENROLL_WINDOW_SECS, "enroll_ip")
+_enroll_secret_limiter = SlidingWindowRateLimiter(_ENROLL_MAX, _ENROLL_WINDOW_SECS, "enroll_secret")
+
+
+async def _enroll_secret_key() -> Optional[str]:
+    """Per-secret rate-limit bucket key for /enroll: SHA-256(enrollment secret).
+
+    Never logs or stores the raw secret -- only its hash scopes the bucket,
+    so guessing a specific secret is throttled independent of the caller's
+    IP (distributed guessing attempts still converge on this bucket).
+    """
+    data = await request.get_json(silent=True)
+    if not data:
+        return None
+    secret = data.get("secret")
+    if not secret or not isinstance(secret, str):
+        return None
+    return hash_identifier(secret)
 
 
 @blueprint.route("/secrets", methods=["GET"])
@@ -202,6 +239,11 @@ async def delete_secret(secret_id: str) -> tuple[dict[str, Any], int]:
 
 
 @blueprint.route("/enroll", methods=["POST"])
+@rate_limited(
+    (_enroll_ip_limiter, ip_key),
+    (_enroll_secret_limiter, _enroll_secret_key),
+    event="enrollment_enroll",
+)
 @require_feature("perftest.cluster", "enrollment")
 async def enroll_device() -> tuple[dict[str, Any], int]:
     """Enroll a device using a secret.
@@ -232,22 +274,24 @@ async def enroll_device() -> tuple[dict[str, Any], int]:
                 return {"error": f"Missing required field: {field}"}, 400
 
         raw_secret = data.get("secret")
-        tenant_id = request.headers.get("X-Tenant-ID", "default")
 
         db = get_db()
 
-        # Verify secret and get org_unit_id
-        enrollment_manager = EnrollmentManager(db, tenant_id)
-        await enrollment_manager.initialize()
+        # This is a public, unauthenticated bootstrap endpoint — the only
+        # credential available is the enrollment secret itself. The tenant
+        # MUST be derived from that validated secret, never from a
+        # client-supplied header: trusting X-Tenant-ID here would let any
+        # caller assert an arbitrary tenant, collapsing tenant isolation
+        # (security-review finding HIGH-B). Any X-Tenant-ID header sent by
+        # the caller is intentionally ignored.
+        secret_obj = await verify_secret_any_tenant(db, raw_secret)
 
-        org_unit_id = await enrollment_manager.verify_secret(raw_secret)
-
-        if org_unit_id is None:
-            logger.warning(
-                "enrollment_secret_verification_failed",
-                tenant=tenant_id,
-            )
+        if secret_obj is None:
+            logger.warning("enrollment_secret_verification_failed")
             return {"error": "Invalid or expired enrollment secret"}, 401
+
+        tenant_id = secret_obj.tenant
+        org_unit_id = secret_obj.org_unit_id
 
         # Check Professional tier gate for >5 devices
         device_manager = DeviceManager(db, tenant_id)

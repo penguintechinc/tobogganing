@@ -4,30 +4,39 @@ import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Sidebar } from './Sidebar';
 import { AuthProvider } from '../context/AuthContext';
+import type { PortalManifest } from '../hooks/useManifest';
 
+interface MockManifestResult {
+  data: PortalManifest | undefined;
+  isLoading: boolean;
+  error: Error | null;
+}
+
+const mockManifestData: MockManifestResult = {
+  data: {
+    modules: [
+      {
+        name: 'Analytics',
+        nav: [
+          { label: 'Dashboard', path: '/m/analytics/dashboard', icon: 'bar-chart' },
+          { label: 'Reports', path: '/m/analytics/reports', icon: 'file' },
+        ],
+        flags: {},
+      },
+      {
+        name: 'Admin',
+        nav: [{ label: 'Settings', path: '/m/admin/settings', icon: 'settings' }],
+        flags: {},
+      },
+    ],
+    role: 'maintainer',
+  },
+  isLoading: false,
+  error: null,
+};
+const mockUseManifest = jest.fn((): MockManifestResult => mockManifestData);
 jest.mock('../hooks/useManifest', () => ({
-  useManifest: () => ({
-    data: {
-      modules: [
-        {
-          name: 'Analytics',
-          nav: [
-            { label: 'Dashboard', path: '/m/analytics/dashboard', icon: 'bar-chart' },
-            { label: 'Reports', path: '/m/analytics/reports', icon: 'file' },
-          ],
-          flags: {},
-        },
-        {
-          name: 'Admin',
-          nav: [{ label: 'Settings', path: '/m/admin/settings', icon: 'settings' }],
-          flags: {},
-        },
-      ],
-      role: 'maintainer',
-    },
-    isLoading: false,
-    error: null,
-  }),
+  useManifest: () => mockUseManifest(),
 }));
 
 jest.mock('../context/AuthContext', () => {
@@ -72,11 +81,10 @@ const renderSidebar = () => {
 
 describe('Sidebar', () => {
   beforeEach(() => {
+    mockUseManifest.mockReturnValue(mockManifestData);
+    // useAuth is mocked directly above; AuthProvider's own hydration (which
+    // no longer reads a stored token - see api/authStorage.ts) is unused.
     sessionStorage.clear();
-    sessionStorage.setItem(
-      'access_token',
-      'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIiwiZW1haWwiOiJ0ZXN0dXNlckBleGFtcGxlLmNvbSIsInJvbGUiOiJtYWludGFpbmVyIiwidGVuYW50IjoidDEiLCJpYXQiOjE1MTYyMzkwMjIsImV4cCI6OTk5OTk5OTk5OX0.mock'
-    );
   });
 
   it('displays sidebar branding', async () => {
@@ -235,5 +243,23 @@ describe('Sidebar', () => {
     // Open menu again
     fireEvent.click(toggleButton);
     expect(toggleButton).toBeInTheDocument();
+  });
+
+  it('renders nothing while the manifest has not loaded', () => {
+    mockUseManifest.mockReturnValue({ data: undefined, isLoading: true, error: null });
+
+    const { container } = render(
+      <MemoryRouter>
+        <QueryClientProvider
+          client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+        >
+          <AuthProvider>
+            <Sidebar />
+          </AuthProvider>
+        </QueryClientProvider>
+      </MemoryRouter>
+    );
+
+    expect(container).toBeEmptyDOMElement();
   });
 });

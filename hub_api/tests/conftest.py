@@ -1,4 +1,5 @@
 """Shared pytest fixtures for core tests."""
+
 from __future__ import annotations
 
 import asyncio
@@ -145,15 +146,13 @@ def app(mock_db: MagicMock) -> Quart:
     Returns:
         Configured Quart test application.
     """
-    from unittest.mock import patch, MagicMock
+    from unittest.mock import MagicMock, patch
 
-    from hub_api.app import create_app
     import hub_api.db
+    from hub_api.app import create_app
 
     # Patch init_dal and get_db
-    with patch("hub_api.db.init_dal"), patch.object(
-        hub_api.db, "get_db", return_value=mock_db
-    ):
+    with patch("hub_api.db.init_dal"), patch.object(hub_api.db, "get_db", return_value=mock_db):
         test_app = create_app()
         test_app.config["TESTING"] = True
         test_app.db = mock_db  # type: ignore[attr-defined]
@@ -163,6 +162,7 @@ def app(mock_db: MagicMock) -> Quart:
 
         # Replace the get_db reference in the app module
         import hub_api.app as app_module
+
         app_module.get_db = lambda: mock_db  # type: ignore[assignment]
 
     return test_app
@@ -297,6 +297,12 @@ def app_with_sase(app: Quart, mock_db: MagicMock) -> Quart:
     private_pem, public_pem = generate_rsa_key_pair()
     provider = InAppKeyProvider(private_pem, public_pem)
     app.config["KEY_PROVIDER"] = provider
+    # Deliberately NOT overriding PRODUCT_NAME here — it stays at the `app`
+    # fixture's default ("tobogganing"), matching the majority of this
+    # fixture's consumers (test_sase_api_crypto.py, test_headend_policy_routes.py,
+    # test_sase_swg_api_routes.py all mint literal iss/aud="tobogganing"
+    # tokens against this same app). valid_tenant_token/valid_write_token
+    # below use "tobogganing" too, for consistency.
 
     # Register SASE module via registry (combines module prefix + blueprint prefix)
     from hub_api.modules.sase import module as sase_module
@@ -327,10 +333,10 @@ async def valid_tenant_token(app_with_sase: Quart) -> str:
 
     claims = {
         "sub": "test-user",
-        "iss": "test-app",
-        "aud": "test-app",
+        "iss": "tobogganing",
+        "aud": "tobogganing",
         "tenant": "test-tenant",
-        "scope": "clusters:read clients:read",
+        "scope": "clusters:read clients:read status:read wireguard:read wireguard:write",
     }
 
     token = await encode_access_token(claims, provider, ttl_hours=1)
@@ -353,8 +359,8 @@ async def valid_write_token(app_with_sase: Quart) -> str:
 
     claims = {
         "sub": "test-user",
-        "iss": "test-app",
-        "aud": "test-app",
+        "iss": "tobogganing",
+        "aud": "tobogganing",
         "tenant": "test-tenant",
         "scope": "*:*",
     }
@@ -402,21 +408,27 @@ def app_with_wpc(app: Quart, mock_db: MagicMock, monkeypatch: Any) -> Quart:
     private_pem, public_pem = generate_rsa_key_pair()
     provider = InAppKeyProvider(private_pem, public_pem)
     app.config["KEY_PROVIDER"] = provider
+    # Matches the "iss"/"aud" used by wpc_*_token fixtures below, so
+    # _validate_and_store_token's aud/iss enforcement accepts them.
+    app.config["PRODUCT_NAME"] = "test-app"
 
     # Enable all wpc feature flags for tests (bypass flag server)
     import shared.licensing.entitlements
+
     original_flag_on = shared.licensing.entitlements._flag_on
 
     def mock_flag_on(flag_key: str, distinct_id: str = "system") -> bool:
-        if flag_key.startswith("tobogganing.perftest.cluster.") or flag_key.startswith("tobogganing.perftest.client."):
+        if flag_key.startswith("tobogganing.perftest.cluster.") or flag_key.startswith(
+            "tobogganing.perftest.client."
+        ):
             return True
         return original_flag_on(flag_key, distinct_id)
 
     monkeypatch.setattr(shared.licensing.entitlements, "_flag_on", mock_flag_on)
 
     # Register WaddlePerf Cluster module via registry (REAL auth, no monkeypatch)
-    from hub_api.modules.perftest_cluster import module as wpc_module
     from hub_api.modules.perftest_client import module as wpcl_module
+    from hub_api.modules.perftest_cluster import module as wpc_module
 
     wpc_contract = wpc_module()
     wpcl_contract = wpcl_module()
@@ -534,9 +546,13 @@ def app_with_c2c(app: Quart, mock_db: MagicMock, monkeypatch: Any) -> Quart:
     private_pem, public_pem = generate_rsa_key_pair()
     provider = InAppKeyProvider(private_pem, public_pem)
     app.config["KEY_PROVIDER"] = provider
+    # Matches the "iss"/"aud" used by c2c_*_token fixtures below, so
+    # _validate_and_store_token's aud/iss enforcement accepts them.
+    app.config["PRODUCT_NAME"] = "test-app"
 
     # Enable all c2c feature flags for tests (bypass flag server)
     import shared.licensing.entitlements
+
     original_flag_on = shared.licensing.entitlements._flag_on
 
     def mock_flag_on(flag_key: str, distinct_id: str = "system") -> bool:
@@ -620,3 +636,60 @@ async def c2c_readonly_token(app_with_c2c: Quart) -> str:
 
     token = await encode_access_token(claims, provider, ttl_hours=1)
     return token
+
+
+@pytest.fixture(autouse=True)
+def _reset_auth_rate_limiters() -> None:
+    """Reset the auth-credential rate limiters' in-memory counters before
+    every test.
+
+    hub_api/api/auth_routes.py, hub_api/api/headend_routes.py, and
+    hub_api/modules/perftest_cluster/api/enrollment.py each hold
+    module-level SlidingWindowRateLimiter singletons (correct for
+    production -- one limiter instance must persist across requests for
+    the whole process). Left un-reset, unrelated pre-existing tests that
+    call these endpoints repeatedly across the test session -- always from
+    the same test-client IP ("<local>") absent an explicit
+    X-Forwarded-For -- would accumulate state across test functions and
+    start tripping spurious 429s unrelated to what they're testing
+    (regression: no auth rate-limiting, security-audit 2026-09-21).
+    Resetting here gives every test a clean bucket; tests that
+    specifically exercise rate limiting build up state within their own
+    function body, which this fixture does not interfere with.
+    """
+    from hub_api.api import auth_routes, headend_routes
+    from hub_api.modules.perftest_cluster.api import enrollment
+
+    for limiter in (
+        auth_routes._login_ip_limiter,
+        auth_routes._login_acct_limiter,
+        auth_routes._refresh_ip_limiter,
+        auth_routes._logout_ip_limiter,
+        headend_routes._machine_token_ip_limiter,
+        headend_routes._machine_token_key_limiter,
+        headend_routes._machine_refresh_ip_limiter,
+        headend_routes._machine_validate_ip_limiter,
+        enrollment._enroll_ip_limiter,
+        enrollment._enroll_secret_limiter,
+    ):
+        limiter._fallback_counters.clear()
+
+
+@pytest.fixture(autouse=True)
+def _fake_hubauth_grpc_server(
+    request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Stub the hubauth gRPC server so lifespan tests don't bind real ports.
+
+    Startup is fail-loud on gRPC start failure. Tests marked
+    `real_hubauth_grpc` opt out and start the real server (see
+    test_tenant_claim_and_fail_loud.py smoke tests).
+    """
+    if request.node.get_closest_marker("real_hubauth_grpc"):
+        return
+    import hub_api.api.grpc.hubauth_server as hubauth_server
+
+    fake = MagicMock()
+    fake.start = AsyncMock()
+    fake.stop = AsyncMock()
+    monkeypatch.setattr(hubauth_server, "create_hubauth_grpc_server", AsyncMock(return_value=fake))

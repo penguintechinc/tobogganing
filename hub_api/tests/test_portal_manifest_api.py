@@ -1,4 +1,5 @@
 """Test portal manifest endpoint with real database."""
+
 from __future__ import annotations
 
 from datetime import datetime, timezone
@@ -41,11 +42,12 @@ async def manifest_app(
     key_provider: InAppKeyProvider,
 ) -> Quart:
     """Create an app with portal manifest routes registered."""
-    from hub_api.app import create_app
-    import hub_api.db
-
     # Patch init_dal and get_db
     from unittest.mock import patch
+
+    import hub_api.db
+    from hub_api.app import create_app
+
     with patch("hub_api.db.init_dal"), patch.object(hub_api.db, "get_db", return_value=real_dal):
         app = create_app(test_config)
         app.config["KEY_PROVIDER"] = key_provider
@@ -96,7 +98,7 @@ async def test_manifest_without_token(manifest_app: Quart) -> None:
     client = manifest_app.test_client()
     response = await client.get("/api/v1/portal/manifest")
 
-    assert response.status_code == 403
+    assert response.status_code == 401
     data = await response.get_json()
     assert "error" in data
 
@@ -181,7 +183,9 @@ async def test_manifest_role_from_claims(manifest_app: Quart, viewer_token: str)
 
 
 @pytest.mark.asyncio
-async def test_manifest_default_role_fallback(manifest_app: Quart, key_provider: InAppKeyProvider) -> None:
+async def test_manifest_default_role_fallback(
+    manifest_app: Quart, key_provider: InAppKeyProvider
+) -> None:
     """Test that role defaults to 'viewer' if not in claims."""
     tenant_id = str(uuid4())
     claims = {
@@ -214,7 +218,7 @@ async def test_manifest_invalid_token(manifest_app: Quart) -> None:
         headers={"Authorization": "Bearer invalid_token"},
     )
 
-    assert response.status_code == 403
+    assert response.status_code == 401
 
 
 @pytest.mark.asyncio
