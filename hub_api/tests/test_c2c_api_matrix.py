@@ -1,14 +1,16 @@
 """Tests for C2C matrix API using real penguin-dal."""
+
 from __future__ import annotations
+
+from typing import Any
 
 import pytest
 import pytest_asyncio
+from penguin_dal import AsyncDB
 from quart import Quart
-from typing import Any
 
 from hub_api.auth.jwt import encode_access_token
 from hub_api.crypto import InAppKeyProvider, generate_rsa_key_pair
-from penguin_dal import AsyncDB
 
 
 @pytest_asyncio.fixture
@@ -22,9 +24,11 @@ async def app_with_c2c_matrix_realdal(
     monkeypatch.setattr("hub_api.db.get_db", get_db_func)
 
     import hub_api.app
+
     monkeypatch.setattr(hub_api.app, "get_db", get_db_func)
 
     import hub_api.modules.perftest_c2c.api.matrix
+
     monkeypatch.setattr(hub_api.modules.perftest_c2c.api.matrix, "get_db", get_db_func)
 
     app_with_c2c.db = real_dal
@@ -64,8 +68,6 @@ async def c2c_write_token_matrix(app_with_c2c_matrix_realdal: Quart) -> str:
 # ============================================================================
 # Latest Matrix Tests
 # ============================================================================
-
-
 
 
 @pytest.mark.asyncio
@@ -109,11 +111,9 @@ async def test_get_latest_matrix_no_token(
         "/api/v1/perftest_c2c/matrix/latest?test_type=latency",
     )
 
-    assert response.status_code == 403
+    assert response.status_code == 401
 
 
 # ============================================================================
 # Run Matrix Tests
 # ============================================================================
-
-

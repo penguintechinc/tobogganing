@@ -499,7 +499,7 @@ async def test_list_feed_sources_requires_auth(app_with_threatintel_realdal: Qua
 
     with _flag_on():
         response = await client.get("/api/v1/threatintel/feeds")
-        assert response.status_code == 403
+        assert response.status_code == 401
 
 
 @pytest.mark.asyncio

@@ -16,7 +16,7 @@ env:
   REGISTRY: ghcr.io
   IMAGE_NAME_HUB_API: ${{ github.repository }}/hub-api
   IMAGE_NAME_HUB_ROUTER: ${{ github.repository }}/hub-router
-  GO_VERSION: '1.24'
+  GO_VERSION: '1.25'
   PYTHON_VERSION: '3.13'
   NODE_VERSION: '18'
 
@@ -159,7 +159,7 @@ jobs:
     runs-on: ${{ fromJSON(((github.event_name == 'push' && startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha"}' || '"ubuntu-24.04"') }}
     strategy:
       matrix:
-        go-version: [1.24]
+        go-version: [1.25]
 
     steps:
     - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5  # v4

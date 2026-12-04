@@ -106,7 +106,7 @@ async def test_list_clusters_without_token(app_with_sase: Quart) -> None:
 
     response = await client.get("/api/v1/sdwan/clusters")
 
-    assert response.status_code == 403
+    assert response.status_code == 401
 
 
 @pytest.mark.asyncio

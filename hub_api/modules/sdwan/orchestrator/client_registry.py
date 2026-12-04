@@ -110,6 +110,23 @@ class ClientRegistry:
 
         return (client_obj, api_key)
 
+    @staticmethod
+    async def resolve_tenant_for_api_key(db: Any, api_key: str) -> str | None:
+        """Resolve the owning tenant of a client API key, server-side.
+
+        The tenant comes only from the stored key record (never the client),
+        so key-authenticated client routes can scope to the right tenant
+        without a "default" fallback. Returns None if the key is unknown.
+        """
+        if not api_key:
+            return None
+        api_key_hash = hashlib.sha256(api_key.encode()).hexdigest()
+        rowset = await db(db.clients.api_key_hash == api_key_hash).select()
+        row = rowset.first()
+        if not row or not getattr(row, "tenant", None):
+            return None
+        return str(row.tenant)
+
     async def authenticate_client(self, api_key: str) -> Client | None:
         """Authenticate a client by API key.
 

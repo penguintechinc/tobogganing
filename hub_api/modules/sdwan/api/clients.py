@@ -1,19 +1,18 @@
 """SASE clients REST API blueprint."""
+
 from __future__ import annotations
 
-import asyncio
 import hmac
 import ipaddress
 import os
 import re
-import secrets
-import structlog
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any
 
-from quart import Blueprint, current_app, g, jsonify, request
+import structlog
+from quart import Blueprint, current_app, g, request
 
 from hub_api.auth.middleware import (
     current_claims,
@@ -66,6 +65,15 @@ def _extract_bearer_token() -> str | None:
     if not auth_header.startswith("Bearer "):
         return None
     return auth_header[7:]
+
+
+async def _resolve_key_tenant(db: Any, api_key: str) -> str | None:
+    """Resolve the tenant owning a client API key from the stored key record.
+
+    Key-authenticated client routes scope to this tenant; there is no
+    "default" fallback — an unknown key yields None (caller returns 401).
+    """
+    return await ClientRegistry.resolve_tenant_for_api_key(db, api_key)
 
 
 @blueprint.route("", methods=["POST"])
@@ -181,7 +189,10 @@ async def get_client_config(client_id: str) -> tuple[dict[str, Any], int]:
             return {"error": "Invalid authorization header"}, 401
 
         db = get_db()
-        tenant_id = "default"  # Phase-0 uses default tenant
+        # Tenant resolved from the authenticated key record — never "default"
+        tenant_id = await _resolve_key_tenant(db, api_key)
+        if not tenant_id:
+            return {"error": "Unauthorized"}, 401
 
         client_registry = ClientRegistry(db, tenant_id)
         await client_registry.initialize()
@@ -288,7 +299,10 @@ async def update_tunnel_config(client_id: str) -> tuple[dict[str, Any], int]:
                         )
 
         db = get_db()
-        tenant_id = "default"
+        # Tenant resolved from the authenticated key record — never "default"
+        tenant_id = await _resolve_key_tenant(db, token)
+        if not tenant_id:
+            return {"error": "Unauthorized"}, 401
 
         client_registry = ClientRegistry(db, tenant_id)
         await client_registry.initialize()
@@ -303,9 +317,7 @@ async def update_tunnel_config(client_id: str) -> tuple[dict[str, Any], int]:
         metadata["tunnel_mode"] = tunnel_mode
         metadata["split_tunnel_routes"] = split_tunnel_routes
 
-        success = await client_registry.update_client_status(
-            client_id, client.status, metadata
-        )
+        success = await client_registry.update_client_status(client_id, client.status, metadata)
 
         if not success:
             return {"error": "Failed to update configuration"}, 500
@@ -355,7 +367,10 @@ async def rotate_client_key(client_id: str) -> tuple[dict[str, Any], int]:
             return {"error": "Invalid authorization header"}, 401
 
         db = get_db()
-        tenant_id = "default"
+        # Tenant resolved from the authenticated key record — never "default"
+        tenant_id = await _resolve_key_tenant(db, api_key)
+        if not tenant_id:
+            return {"error": "Unauthorized"}, 401
 
         client_registry = ClientRegistry(db, tenant_id)
         await client_registry.initialize()
@@ -413,7 +428,10 @@ async def submit_client_metrics(client_id: str) -> tuple[dict[str, Any], int]:
             return {"error": "Invalid authorization header"}, 401
 
         db = get_db()
-        tenant_id = "default"
+        # Tenant resolved from the authenticated key record — never "default"
+        tenant_id = await _resolve_key_tenant(db, api_key)
+        if not tenant_id:
+            return {"error": "Unauthorized"}, 401
 
         client_registry = ClientRegistry(db, tenant_id)
         await client_registry.initialize()
@@ -423,7 +441,7 @@ async def submit_client_metrics(client_id: str) -> tuple[dict[str, Any], int]:
         if not client or client.id != client_id:
             return {"error": "Unauthorized"}, 401
 
-        data = await request.get_json()
+        await request.get_json()  # parse body (validates JSON); fields not yet consumed
 
         # Update last seen timestamp
         await client_registry.update_client_status(client_id, client.status)
@@ -491,7 +509,7 @@ async def submit_headend_metrics(headend_id: str) -> tuple[dict[str, Any], int]:
             )
             return {"error": "Unauthorized: cluster ID mismatch"}, 401
 
-        data = await request.get_json()
+        await request.get_json()  # parse body (validates JSON); fields not yet consumed
 
         logger.info(
             "headend_metrics_received",
@@ -512,9 +530,7 @@ async def submit_headend_metrics(headend_id: str) -> tuple[dict[str, Any], int]:
         )
 
     except Exception as e:
-        logger.error(
-            "submit_headend_metrics_failed", headend_id=headend_id, error=str(e)
-        )
+        logger.error("submit_headend_metrics_failed", headend_id=headend_id, error=str(e))
         return {"error": "Internal server error"}, 500
 
 

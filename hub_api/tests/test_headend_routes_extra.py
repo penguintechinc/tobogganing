@@ -424,7 +424,7 @@ class TestIssueAuthToken:
 
     @pytest.mark.asyncio
     async def test_client_registry_not_configured(self, app: Quart) -> None:
-        """A client_docker node with no CLIENT_REGISTRY configured is unauthenticated."""
+        """A client_docker node with no CLIENT_REGISTRY configured fails loud (503)."""
         private_pem, public_pem = generate_rsa_key_pair()
         app.config["KEY_PROVIDER"] = InAppKeyProvider(private_pem, public_pem)
         app.config["CLUSTER_MANAGER"] = None
@@ -435,7 +435,7 @@ class TestIssueAuthToken:
             "/api/v1/auth/token",
             json={"node_id": "cl1", "node_type": "client_docker", "api_key": "k"},
         )
-        assert resp.status_code == 401
+        assert resp.status_code == 503
 
     @pytest.mark.asyncio
     async def test_refresh_token_encode_failure_returns_500(self, app_with_headend: Quart) -> None:
@@ -676,11 +676,11 @@ class TestListClustersFlat:
     """Tests for GET /clusters/."""
 
     @pytest.mark.asyncio
-    async def test_no_claims_returns_403(self, app: Quart) -> None:
+    async def test_no_claims_returns_401(self, app: Quart) -> None:
         """Returns 403 without a valid Bearer token (require_tenant enforces this)."""
         client = app.test_client()
         resp = await client.get("/api/v1/clusters/")
-        assert resp.status_code == 403
+        assert resp.status_code == 401
 
     @pytest.mark.asyncio
     async def test_success(self, app_with_headend: Quart, mock_db: MagicMock) -> None:

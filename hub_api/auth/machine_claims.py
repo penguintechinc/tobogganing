@@ -38,6 +38,8 @@ def build_machine_claims(
     Returns:
         Claims dict with sub, iss, aud, tenant, scope, jti, and optionally token_type.
     """
+    if not isinstance(tenant, str) or not tenant:
+        raise ValueError("tenant is required for machine-JWT claims")
     is_cluster = node_type in ("kubernetes_node", "raw_compute", "headend")
     is_dns_resolver = node_type == "dns_resolver"
 
@@ -60,7 +62,7 @@ def build_machine_claims(
         "jti": uuid.uuid4().hex,
     }
 
-    if token_type == "refresh":
-        claims["token_type"] = "refresh"
+    if token_type == "refresh":  # nosec B105 - token_type discriminator, not a credential
+        claims["token_type"] = "refresh"  # nosec B105 - token_type discriminator, not a credential
 
     return claims

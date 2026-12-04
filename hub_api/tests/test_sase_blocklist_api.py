@@ -1,4 +1,5 @@
 """Tests for SASE blocklist read-only API endpoint."""
+
 from __future__ import annotations
 
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -73,9 +74,7 @@ async def sase_read_token(app_with_blocklist: Quart) -> str:
 
 
 @pytest.mark.asyncio
-async def test_check_ioc_flag_on_found(
-    app_with_blocklist: Quart, sase_read_token: str
-) -> None:
+async def test_check_ioc_flag_on_found(app_with_blocklist: Quart, sase_read_token: str) -> None:
     """Test check endpoint returns verdict DTO when IOC found and flag ON.
 
     Args:
@@ -110,7 +109,15 @@ async def test_check_ioc_flag_on_found(
         data = await response.get_json()
 
         # Verify exact DTO field set (output-validation rule)
-        assert set(data.keys()) == {"ioc_type", "value", "severity", "source", "stix_id", "first_seen", "expiry"}
+        assert set(data.keys()) == {
+            "ioc_type",
+            "value",
+            "severity",
+            "source",
+            "stix_id",
+            "first_seen",
+            "expiry",
+        }
         assert data["ioc_type"] == "ip"
         assert data["value"] == "1.2.3.4"
         assert data["severity"] == "high"
@@ -121,9 +128,7 @@ async def test_check_ioc_flag_on_found(
 
 
 @pytest.mark.asyncio
-async def test_check_ioc_not_found(
-    app_with_blocklist: Quart, sase_read_token: str
-) -> None:
+async def test_check_ioc_not_found(app_with_blocklist: Quart, sase_read_token: str) -> None:
     """Test check endpoint returns 404 when IOC not found.
 
     Args:
@@ -168,9 +173,7 @@ async def test_check_ioc_flag_off(app_with_blocklist: Quart, sase_read_token: st
 
 
 @pytest.mark.asyncio
-async def test_check_ioc_invalid_type(
-    app_with_blocklist: Quart, sase_read_token: str
-) -> None:
+async def test_check_ioc_invalid_type(app_with_blocklist: Quart, sase_read_token: str) -> None:
     """Test check endpoint returns 400 for invalid IOC type.
 
     Args:
@@ -193,9 +196,7 @@ async def test_check_ioc_invalid_type(
 
 
 @pytest.mark.asyncio
-async def test_check_ioc_missing_params(
-    app_with_blocklist: Quart, sase_read_token: str
-) -> None:
+async def test_check_ioc_missing_params(app_with_blocklist: Quart, sase_read_token: str) -> None:
     """Test check endpoint returns 400 for missing query parameters.
 
     Args:
@@ -243,7 +244,7 @@ async def test_check_ioc_requires_auth(app_with_blocklist: Quart) -> None:
             "/api/v1/threatintel/blocklist/check?type=ip&value=1.2.3.4",
         )
 
-        assert response.status_code == 403
+        assert response.status_code == 401
 
 
 @pytest.mark.asyncio
@@ -278,9 +279,7 @@ async def test_check_ioc_requires_scope(app_with_blocklist: Quart) -> None:
 
 
 @pytest.mark.asyncio
-async def test_check_ioc_all_types(
-    app_with_blocklist: Quart, sase_read_token: str
-) -> None:
+async def test_check_ioc_all_types(app_with_blocklist: Quart, sase_read_token: str) -> None:
     """Test check endpoint supports all IOC types.
 
     Args:

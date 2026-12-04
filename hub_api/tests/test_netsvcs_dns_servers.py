@@ -1,4 +1,5 @@
 """Tests for netsvcs DNS servers API endpoints."""
+
 from __future__ import annotations
 
 import os
@@ -12,14 +13,14 @@ from quart import Quart
 
 from hub_api.modules.netsvcs.managers.config_service import (
     ConfigService,
+    DNSRecordDTO,
     DNSServerConfigDTO,
     DNSZoneDTO,
-    DNSRecordDTO,
 )
 from hub_api.modules.netsvcs.managers.server_manager import (
-    ServerManager,
-    DNSServerRecord,
     DNSMetricsRecord,
+    DNSServerRecord,
+    ServerManager,
 )
 
 
@@ -95,7 +96,7 @@ async def test_list_dns_servers_without_token(app_with_netsvcs: Quart) -> None:
 
     response = await client.get("/api/v1/netsvcs/dns-servers")
 
-    assert response.status_code == 403
+    assert response.status_code == 401
 
 
 @pytest.mark.asyncio
@@ -146,9 +147,7 @@ async def test_list_dns_servers_with_token(
 
 
 @pytest.mark.asyncio
-async def test_get_dns_server_with_token(
-    app_with_netsvcs: Quart, valid_tenant_token: str
-) -> None:
+async def test_get_dns_server_with_token(app_with_netsvcs: Quart, valid_tenant_token: str) -> None:
     """Test get single server with valid JWT token.
 
     Args:
@@ -611,6 +610,7 @@ async def test_refresh_token_rotation(app_with_netsvcs: Quart) -> None:
         mock_cache.delete = AsyncMock()
 
         with patch.object(app_with_netsvcs.config, "get") as mock_config_get:
+
             def side_effect(key, default=None):
                 if key == "KEY_PROVIDER":
                     return provider

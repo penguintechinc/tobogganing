@@ -183,7 +183,7 @@ def create_app(config: Config | None = None) -> HubApp:
         # dual-served alongside the existing REST GET /api/v1/auth/public-key
         # poll (hub_api/api/headend_routes.py); intra-cluster only,
         # SPIFFE-ready mTLS when HUBAUTH_GRPC_TLS_CERT_PATH/KEY_PATH are
-        # configured. Non-fatal on failure: REST remains the key-fetch
+        # configured. FATAL on failure (fail-loud): startup aborts. REST is the key-fetch
         # transport hub-router uses until it migrates onto this RPC (PR-2).
         try:
             from hub_api.api.grpc.hubauth_server import create_hubauth_grpc_server
@@ -194,6 +194,9 @@ def create_app(config: Config | None = None) -> HubApp:
             logger.info("hubauth_grpc_server_started")
         except Exception as e:
             logger.error(f"Failed to start hubauth gRPC server: {e}")
+            raise RuntimeError(
+                "hub-api startup aborted: hubauth gRPC server failed to start"
+            ) from e
 
         if get_db is not None:
             db = get_db()

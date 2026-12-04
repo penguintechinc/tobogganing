@@ -145,7 +145,7 @@ async def test_ping_endpoint_no_token(app_with_ping: Quart) -> None:
 
         response = await client.get("/api/v1/ping")
 
-        assert response.status_code == 403
+        assert response.status_code == 401
 
 
 @pytest.mark.asyncio
@@ -248,4 +248,4 @@ async def test_ping_pro_endpoint_no_token(app_with_ping: Quart) -> None:
 
         response = await client.get("/api/v1/ping/pro")
 
-        assert response.status_code == 403
+        assert response.status_code == 401

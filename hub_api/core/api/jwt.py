@@ -277,7 +277,7 @@ async def generate_jwt_token() -> tuple[dict[str, Any], int]:
         authenticated = False
         permissions = []
         metadata: dict[str, Any] = {}
-        tenant_id = "default"  # Phase-2 default; will use node metadata in Phase-3
+        tenant_id: str | None = None  # set only from the authenticated principal
         authenticated_principal: Any = None  # Track authenticated principal for sub claim
 
         if node_type in ("kubernetes_node", "raw_compute"):
@@ -302,7 +302,13 @@ async def generate_jwt_token() -> tuple[dict[str, Any], int]:
                         error=str(e),
                     )
             else:
-                logger.warning("cluster_manager_not_configured")
+                # Fail loud: a missing auth backend is a server misconfig,
+                # not a credential failure — never mask it as 401.
+                logger.error("cluster_manager_not_configured")
+                return (
+                    {"error": "Service unavailable: authentication backend not configured"},
+                    503,
+                )
 
         elif node_type in ("client_docker", "client_native"):
             # Authenticate client nodes
@@ -326,7 +332,13 @@ async def generate_jwt_token() -> tuple[dict[str, Any], int]:
                         error=str(e),
                     )
             else:
-                logger.warning("client_registry_not_configured")
+                # Fail loud: a missing auth backend is a server misconfig,
+                # not a credential failure — never mask it as 401.
+                logger.error("client_registry_not_configured")
+                return (
+                    {"error": "Service unavailable: authentication backend not configured"},
+                    503,
+                )
 
         if not authenticated:
             logger.warning(
@@ -336,6 +348,13 @@ async def generate_jwt_token() -> tuple[dict[str, Any], int]:
             )
             return (
                 {"error": "Authentication failed"},
+                401,
+            )
+
+        if not tenant_id:
+            logger.warning("jwt_generation_missing_tenant", node_type=node_type)
+            return (
+                {"error": "Authentication failed: principal has no tenant"},
                 401,
             )
 
