@@ -505,8 +505,8 @@ tests/perftest/test_c2c_managers_gaps.py:0: error: Argument 1 to "update_endpoin
 tests/perftest/test_c2c_managers_gaps.py:0: error: Argument 1 to "update_endpoint" of "EndpointManager" has incompatible type "object"; expected "str"  [arg-type]
 tests/perftest/test_c2c_managers_gaps.py:0: error: No overload variant of "set" matches argument type "object"  [call-overload]
 tests/perftest/test_c2c_managers_gaps.py:0: note: Possible overload variants:
-tests/perftest/test_c2c_managers_gaps.py:0: note: def [_T] set(self) -> set[_T]
-tests/perftest/test_c2c_managers_gaps.py:0: note: def [_T] set(self, Iterable[_T], /) -> set[_T]
+tests/perftest/test_c2c_managers_gaps.py:0: note: def [_T] __init__(self) -> set[_T]
+tests/perftest/test_c2c_managers_gaps.py:0: note: def [_T] __init__(self, Iterable[_T], /) -> set[_T]
 tests/perftest/test_c2c_managers_gaps.py:0: error: Argument 1 to "delete_endpoint" of "EndpointManager" has incompatible type "object"; expected "str"  [arg-type]
 tests/perftest/test_c2c_managers_gaps.py:0: error: Argument 1 to "get_endpoint" of "EndpointManager" has incompatible type "object"; expected "str"  [arg-type]
 tests/perftest/test_c2c_managers_gaps.py:0: error: Argument 1 to "update_endpoint" of "EndpointManager" has incompatible type "object"; expected "str"  [arg-type]
@@ -668,6 +668,18 @@ modules/sase/security/swg/tasks.py:0: error: Unexpected keyword argument "port" 
 modules/sase/security/swg/tasks.py:0: error: Unexpected keyword argument "name" for "build_db_uri"  [call-arg]
 modules/sase/security/swg/tasks.py:0: error: Unexpected keyword argument "user" for "build_db_uri"  [call-arg]
 modules/sase/security/swg/tasks.py:0: error: Unexpected keyword argument "password" for "build_db_uri"  [call-arg]
+config/__init__.py:0: note: "build_db_uri" defined here
+config/__init__.py:0: note: "build_db_uri" defined here
+config/__init__.py:0: note: "build_db_uri" defined here
+config/__init__.py:0: note: "build_db_uri" defined here
+config/__init__.py:0: note: "build_db_uri" defined here
+config/__init__.py:0: note: "build_db_uri" defined here
+config/__init__.py:0: note: "build_db_uri" defined here
+config/__init__.py:0: note: "build_db_uri" defined here
+config/__init__.py:0: note: "build_db_uri" defined here
+config/__init__.py:0: note: "build_db_uri" defined here
+config/__init__.py:0: note: "build_db_uri" defined here
+config/__init__.py:0: note: "build_db_uri" defined here
 modules/sase/security/adapters/poller.py:0: error: Name "asyncio.coroutine" is not defined  [name-defined]
 modules/sase/security/adapters/cape.py:0: error: Need type annotation for "hits" (hint: "hits: list[<type>] = ...")  [var-annotated]
 modules/sase/security/adapters/arkime.py:0: error: Need type annotation for "hits" (hint: "hits: list[<type>] = ...")  [var-annotated]

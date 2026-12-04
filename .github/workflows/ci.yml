@@ -507,16 +507,9 @@ jobs:
       run: bandit -r hub_api -ll -c pyproject.toml
 
     - name: Run gosec (Go security scanner, high severity only — no pre-existing findings once scoped correctly)
-      uses: securego/gosec@5e5517beec77b8228ba43ec8d7cc22d82ed31924  # v2.25.0
-      with:
-        # Previous args (`./services/hub-router ./k8s-cni`, no trailing `/...`)
-        # scanned 0 files: `./k8s-cni` doesn't exist in this repo, and without
-        # `/...` gosec only scans hub-router's top-level package (no .go
-        # files there — everything lives in subpackages). `-no-fail` masked
-        # this being a no-op scan for as long as it existed. Fixed to
-        # recursively scan the real module; k8s-cni removed since it has
-        # never existed here.
-        args: '-severity high -fmt json -out gosec-results.json ./services/hub-router/...'
+      run: |
+        go install github.com/securego/gosec/v2/cmd/gosec@v2.25.0
+        "$(go env GOPATH)/bin/gosec" -severity high -fmt json -out gosec-results.json ./services/hub-router/...
 
     - name: Run Trivy filesystem scanning
       uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1  # v0.35.0
@@ -706,7 +699,7 @@ jobs:
     - name: Run cross-module seam integration tests
       env:
         REDIS_URL: redis://localhost:6379
-      run: make test-integration
+      run: python3 -m pytest hub_api/tests/integration/ -v
 
   # The ONLY required check. Always reports (if: always()) so path-scoped skips never stall the PR.
   gate:
