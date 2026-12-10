@@ -221,9 +221,9 @@ jobs:
         rustup target add x86_64-unknown-linux-musl
 
     - name: Install cargo-llvm-cov
-      uses: taiki-e/install-action@899b013517f9e7774591216672bf75a46bb9a481  # v2.9.4
+      uses: taiki-e/install-action@ddbdb3c12fbe943b2930a6348dda5ca57d70454f  # v2.90.18
       with:
-        tool: cargo-llvm-cov
+        tool: cargo-llvm-cov@0.9.4
 
     - name: Cache cargo registry and build artifacts
       uses: actions/cache@6f8efc29b200d32929f49075959781ed54ec270c  # v3
@@ -270,14 +270,14 @@ jobs:
       run: rustup component add clippy rustfmt llvm-tools-preview
 
     - name: Install cargo-llvm-cov
-      uses: taiki-e/install-action@899b013517f9e7774591216672bf75a46bb9a481  # v2.9.4
+      uses: taiki-e/install-action@ddbdb3c12fbe943b2930a6348dda5ca57d70454f  # v2.90.18
       with:
-        tool: cargo-llvm-cov
+        tool: cargo-llvm-cov@0.9.4
 
     - name: Install cargo-deny
-      uses: taiki-e/install-action@899b013517f9e7774591216672bf75a46bb9a481  # v2.9.4
+      uses: taiki-e/install-action@ddbdb3c12fbe943b2930a6348dda5ca57d70454f  # v2.90.18
       with:
-        tool: cargo-deny
+        tool: cargo-deny@0.22.3
 
     - name: Cache cargo registry and build artifacts
       uses: actions/cache@6f8efc29b200d32929f49075959781ed54ec270c  # v3
@@ -337,14 +337,14 @@ jobs:
       run: rustup component add clippy rustfmt llvm-tools-preview
 
     - name: Install cargo-llvm-cov
-      uses: taiki-e/install-action@899b013517f9e7774591216672bf75a46bb9a481  # v2.9.4
+      uses: taiki-e/install-action@ddbdb3c12fbe943b2930a6348dda5ca57d70454f  # v2.90.18
       with:
-        tool: cargo-llvm-cov
+        tool: cargo-llvm-cov@0.9.4
 
     - name: Install cargo-deny
-      uses: taiki-e/install-action@899b013517f9e7774591216672bf75a46bb9a481  # v2.9.4
+      uses: taiki-e/install-action@ddbdb3c12fbe943b2930a6348dda5ca57d70454f  # v2.90.18
       with:
-        tool: cargo-deny
+        tool: cargo-deny@0.22.3
 
     - name: Cache cargo registry and build artifacts
       uses: actions/cache@6f8efc29b200d32929f49075959781ed54ec270c  # v3
