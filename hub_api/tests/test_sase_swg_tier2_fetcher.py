@@ -162,7 +162,10 @@ class TestFetch:
             yield html_body
 
         with (
-            patch("socket.gethostbyname", return_value="8.8.8.8"),
+            patch(
+                "socket.getaddrinfo",
+                return_value=[(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("8.8.8.8", 443))],
+            ),
             patch(
                 "hub_api.modules.sase.security.swg.tier2.fetcher.httpx.AsyncClient"
             ) as mock_client_class,
@@ -207,7 +210,10 @@ class TestFetch:
     async def test_fetch_timeout(self) -> None:
         """Fetch timeout returns None."""
         with (
-            patch("socket.gethostbyname", return_value="8.8.8.8"),
+            patch(
+                "socket.getaddrinfo",
+                return_value=[(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("8.8.8.8", 443))],
+            ),
             patch(
                 "hub_api.modules.sase.security.swg.tier2.fetcher.httpx.AsyncClient"
             ) as mock_client_class,
@@ -232,7 +238,10 @@ class TestFetch:
                 yield large_body[i : i + 65536]
 
         with (
-            patch("socket.gethostbyname", return_value="8.8.8.8"),
+            patch(
+                "socket.getaddrinfo",
+                return_value=[(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("8.8.8.8", 443))],
+            ),
             patch(
                 "hub_api.modules.sase.security.swg.tier2.fetcher.httpx.AsyncClient"
             ) as mock_client_class,
@@ -260,7 +269,10 @@ class TestFetch:
             yield b"test"
 
         with (
-            patch("socket.gethostbyname", return_value="8.8.8.8"),
+            patch(
+                "socket.getaddrinfo",
+                return_value=[(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("8.8.8.8", 443))],
+            ),
             patch(
                 "hub_api.modules.sase.security.swg.tier2.fetcher.httpx.AsyncClient"
             ) as mock_client_class,
