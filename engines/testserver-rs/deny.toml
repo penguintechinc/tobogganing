@@ -10,12 +10,13 @@ targets = [
 version = 2
 db-urls = ["https://github.com/rustsec/advisory-db"]
 yanked = "deny"
-# No ignores: JWT verification now goes through `penguin_aaa::Es256Verifier`
-# (hand-rolled JWS framing over `p256`/`p521`/`ring`, zero `rsa`-crate
-# dependency) instead of `jsonwebtoken`'s `rust_crypto` feature bundle, so
-# RUSTSEC-2023-0071 (Marvin Attack, RustCrypto `rsa` timing sidechannel)
-# no longer reaches this workspace at all — verify with `cargo tree | grep rsa`.
-ignore = []
+# Unmaintained-crate advisories only (never exploitable CVEs).
+#   - RUSTSEC-2026-0543 (chrono unmaintained): pulled transitively by
+#     sea-orm 2.0.3 / sqlx 0.9.1; no vulnerability and no upstream fix yet
+#     (matches penguind/deny.toml).
+ignore = [
+    "RUSTSEC-2026-0543",
+]
 
 [licenses]
 version = 2

@@ -32,7 +32,7 @@ figment = "=0.10.19"
 clap = "=4.6.6"
 serde = "=1.0.229"
 serde_json = "=1.0.151"
-tokio = "=1.53.1"
+tokio = "=1.54.1"
 tokio-util = "=0.7.19"
 # Zero-copy UDP packet framing in hub-router-ports' listener hot path
 # (backend-rust.md anti-pattern: no `Vec<u8>` clones for packet data) —
@@ -47,7 +47,7 @@ bytes = "=1.12.1"
 # perturb Cargo.lock.
 ipnet = "=2.12.2"
 regex = "=1.13.1"
-url = "=2.5.8"
+url = "=2.5.9"
 # Randomized refresh-interval jitter (hub-router-firewall's Manager,
 # mirroring hub-router-auth's identical non-cryptographic scheduling-jitter
 # use) — already resolved transitively via the same dependency graph as
@@ -74,7 +74,7 @@ tonic-prost-build = "=0.14.6"
 prost = "=0.14.4"
 protoc-bin-vendored = "=3.2.0"
 reqwest = { version = "=0.13.4", default-features = false }
-rustls = { version = "=0.23.43", default-features = false }
+rustls = { version = "=0.23.46", default-features = false }
 
 # http framework
 axum = "=0.8.7"

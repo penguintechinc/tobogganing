@@ -29,7 +29,7 @@ figment = "=0.10.19"
 clap = "=4.6.6"
 serde = "=1.0.229"
 serde_json = "=1.0.151"
-tokio = "=1.53.1"
+tokio = "=1.54.1"
 tokio-util = "=0.7.19"
 
 # observability — OTLP triad (traces/logs/metrics), versions match
@@ -55,7 +55,7 @@ tonic-prost-build = "=0.14.6"
 prost = "=0.14.4"
 protoc-bin-vendored = "=3.2.0"
 reqwest = { version = "=0.13.4", default-features = false }
-rustls = { version = "=0.23.45", default-features = false }
+rustls = { version = "=0.23.46", default-features = false }
 
 # workspace-internal crates — explicit `version` alongside `path` even
 # though nothing outside this workspace ever resolves them from a registry;
