@@ -385,8 +385,11 @@ async def test_refresh_feed_source_failure_recorded(
         data = await refresh_resp.get_json()
         assert data["status"] == "failed"
         assert data["errors"] == 1
-        assert "503" not in str(data)
-        assert "internal-host" not in str(data)
+        # Exclude meta (contains a microsecond timestamp that can randomly
+        # contain the substring "503") when asserting no upstream leak.
+        body_without_meta = {k: v for k, v in data.items() if k != "meta"}
+        assert "503" not in str(body_without_meta)
+        assert "internal-host" not in str(body_without_meta)
 
         manager = FeedSourceManager(real_dal, "tenant-a")
         record = await manager.get_source(source_id)

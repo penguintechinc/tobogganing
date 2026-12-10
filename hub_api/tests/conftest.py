@@ -232,8 +232,38 @@ def test_db_session() -> Any:
         engine.dispose()
 
 
+@pytest.fixture(scope="session")
+def _real_dal_template_db() -> Any:
+    """Run ``alembic upgrade head`` once per pytest session into a template SQLite file.
+
+    Each ``real_dal`` test copies this file into its own fresh ``TemporaryDirectory``,
+    preserving full per-test DB isolation while avoiding ~12s of redundant DDL
+    migrations per test (~3h across the full suite).
+    """
+    import tempfile
+    from pathlib import Path
+
+    from alembic import command
+    from alembic.config import Config as AlembicConfig
+
+    with tempfile.TemporaryDirectory() as tmpdir:
+        template_path = Path(tmpdir) / "template.db"
+        db_uri = f"sqlite:///{template_path}"
+
+        alembic_cfg = AlembicConfig(str(Path(__file__).parent.parent / "alembic.ini"))
+        alembic_cfg.set_main_option("sqlalchemy.url", db_uri)
+        alembic_cfg.set_main_option(
+            "script_location", str(Path(__file__).parent.parent / "migrations")
+        )
+        # Keep alembic's fileConfig() from disabling every already-created
+        # logger session-wide (it silently breaks caplog in later tests).
+        alembic_cfg.attributes["configure_logger"] = False
+        command.upgrade(alembic_cfg, "head")
+        yield template_path
+
+
 @pytest_asyncio.fixture
-async def real_dal() -> Any:
+async def real_dal(_real_dal_template_db: Any) -> Any:
     """Provide a real penguin-dal AsyncDB backed by a migrated sqlite database.
 
     Builds the schema via ``alembic upgrade head`` (the schema authority, exactly
@@ -249,25 +279,16 @@ async def real_dal() -> Any:
     Yields:
         A reflected AsyncDB instance bound to a temp migrated sqlite DB.
     """
+    import shutil
     import tempfile
     from pathlib import Path
 
-    from alembic import command
-    from alembic.config import Config as AlembicConfig
     from penguin_dal import AsyncDB
 
     with tempfile.TemporaryDirectory() as tmpdir:
-        db_uri = f"sqlite:///{Path(tmpdir) / 'test.db'}"
-
-        alembic_cfg = AlembicConfig(str(Path(__file__).parent.parent / "alembic.ini"))
-        alembic_cfg.set_main_option("sqlalchemy.url", db_uri)
-        alembic_cfg.set_main_option(
-            "script_location", str(Path(__file__).parent.parent / "migrations")
-        )
-        # Keep alembic's fileConfig() from disabling every already-created
-        # logger session-wide (it silently breaks caplog in later tests).
-        alembic_cfg.attributes["configure_logger"] = False
-        command.upgrade(alembic_cfg, "head")
+        db_path = Path(tmpdir) / "test.db"
+        shutil.copyfile(_real_dal_template_db, db_path)
+        db_uri = f"sqlite:///{db_path}"
 
         dal = AsyncDB(uri=db_uri)
         await dal.reflect()

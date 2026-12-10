@@ -99,6 +99,8 @@ def test_app_startup_with_otlp_endpoint_set_does_not_crash(mock_db: MagicMock) -
     a try/except, and any actual export retries happen asynchronously in a
     background thread with a bounded timeout, never blocking app startup.
     """
+    import logging
+
     from hub_api.config import Config
 
     config = Config(otel_exporter_otlp_endpoint="http://localhost:4317")
@@ -106,14 +108,34 @@ def test_app_startup_with_otlp_endpoint_set_does_not_crash(mock_db: MagicMock) -
     import hub_api.db
     from hub_api.app import create_app
 
-    with (
-        patch("hub_api.db.init_dal"),
-        patch.object(hub_api.db, "get_db", return_value=mock_db),
-    ):
-        test_app = create_app(config=config)
+    root_logger = logging.getLogger()
+    handlers_before = list(root_logger.handlers)
+    test_app: Quart | None = None
+    try:
+        with (
+            patch("hub_api.db.init_dal"),
+            patch.object(hub_api.db, "get_db", return_value=mock_db),
+        ):
+            test_app = create_app(config=config)
 
-    assert test_app.config["OTEL_ENABLED"] is True
-    assert any(rule.rule == "/metrics" for rule in test_app.url_map.iter_rules())
+        assert test_app.config["OTEL_ENABLED"] is True
+        assert any(rule.rule == "/metrics" for rule in test_app.url_map.iter_rules())
+    finally:
+        # Remove the OTel LoggingHandler and shut down providers created by
+        # this test so subsequent tests in the same pytest process do not
+        # spend minutes retrying gRPC exports to unreachable localhost:4317.
+        for handler in list(root_logger.handlers):
+            if handler not in handlers_before:
+                root_logger.removeHandler(handler)
+        if test_app is not None:
+            for key in (
+                "OTEL_LOGGER_PROVIDER",
+                "OTEL_TRACER_PROVIDER",
+                "OTEL_METER_PROVIDER",
+            ):
+                provider = test_app.config.get(key)
+                if provider is not None and hasattr(provider, "shutdown"):
+                    provider.shutdown()
 
 
 def test_prometheus_counter_and_histogram_have_expected_label_names() -> None:

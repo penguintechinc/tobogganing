@@ -18,7 +18,7 @@ env:
   IMAGE_NAME_HUB_ROUTER: ${{ github.repository }}/hub-router
   GO_VERSION: '1.25'
   PYTHON_VERSION: '3.13'
-  NODE_VERSION: '18'
+  NODE_VERSION: '22'
 
 jobs:
   # Scope detection for release-bound PRs. PR -> main, push, release => everything runs.
@@ -157,6 +157,8 @@ jobs:
     if: needs.changes.outputs.go == 'true' || github.base_ref == 'main'
     # Positive-trust routing: dal2alpha only for same-repo non-main pushes / same-repo PRs into non-main; all else GitHub-hosted.
     runs-on: ${{ fromJSON(((github.event_name == 'push' && startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha"}' || '"ubuntu-24.04"') }}
+    # Container provides Go 1.25 + gcc (required by `go test -race` / CGO; bare dal2alpha runner has no C compiler).
+    container: golang:1.25-bookworm@sha256:3b4a11519ad929d1e1d261a12cff056f0c85b735253d7d861346b9c6f8b36437
     strategy:
       matrix:
         go-version: [1.25]
@@ -166,15 +168,10 @@ jobs:
       with:
         persist-credentials: false
 
-    - name: Set up Go ${{ matrix.go-version }}
-      uses: actions/setup-go@7b8cf10d4e4a01d4992d18a89f4d7dc5a3e6d6f4  # v4
-      with:
-        go-version: ${{ matrix.go-version }}
-
     - name: Cache Go modules
       uses: actions/cache@6f8efc29b200d32929f49075959781ed54ec270c  # v3
       with:
-        path: ~/go/pkg/mod
+        path: /go/pkg/mod
         key: ${{ runner.os }}-go-${{ hashFiles('services/hub-router/go.sum') }}
         restore-keys: |
           ${{ runner.os }}-go-
@@ -185,11 +182,11 @@ jobs:
         go mod download
 
     - name: Lint with golangci-lint (gate on NEW issues only via PR diff — action-native, avoids a hardcoded/staleness-prone base ref since main lags the release branch)
-      uses: golangci/golangci-lint-action@55c2c1448f86e01eaae002a5a3a9624417608d84  # v6
+      uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a  # v9.3.0
       with:
-        version: latest
+        version: v2.16.0
         working-directory: services/hub-router
-        args: --timeout=5m --out-format=colored-line-number
+        args: --timeout=5m
         only-new-issues: true
 
     - name: Test with go test
@@ -210,17 +207,18 @@ jobs:
     if: needs.changes.outputs.node_agent == 'true' || github.base_ref == 'main'
     # Positive-trust routing: dal2alpha only for same-repo non-main pushes / same-repo PRs into non-main; all else GitHub-hosted.
     runs-on: ${{ fromJSON(((github.event_name == 'push' && startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha"}' || '"ubuntu-24.04"') }}
+    # Container provides Rust 1.98.0 + cc/gcc linker (bare dal2alpha runner has no C toolchain).
+    container: rust:1.98.0-bookworm@sha256:82150a52ec202c1b14d7817e14516c392bb7f5cfebd88f1ed531cb37ebd39922
 
     steps:
     - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5  # v4
       with:
         persist-credentials: false
 
-    - name: Set up Rust toolchain
-      uses: dtolnay/rust-toolchain@6c977a6ca4077a0ceb28ffbe03f59d46e9ac8772  # master (2026-08)
-      with:
-        toolchain: "1.98.0"
-        components: clippy, rustfmt
+    - name: Install Rust components and targets
+      run: |
+        rustup component add clippy rustfmt llvm-tools-preview
+        rustup target add x86_64-unknown-linux-musl
 
     - name: Install cargo-llvm-cov
       uses: taiki-e/install-action@899b013517f9e7774591216672bf75a46bb9a481  # v2.9.4
@@ -231,8 +229,8 @@ jobs:
       uses: actions/cache@6f8efc29b200d32929f49075959781ed54ec270c  # v3
       with:
         path: |
-          ~/.cargo/registry
-          ~/.cargo/git
+          /usr/local/cargo/registry
+          /usr/local/cargo/git
           agents/node-agent/target
         key: ${{ runner.os }}-cargo-node-agent-${{ hashFiles('agents/node-agent/Cargo.lock') }}
         restore-keys: |
@@ -260,17 +258,16 @@ jobs:
     if: needs.changes.outputs.testserver_rs == 'true' || github.base_ref == 'main'
     # Positive-trust routing: dal2alpha only for same-repo non-main pushes / same-repo PRs into non-main; all else GitHub-hosted.
     runs-on: ${{ fromJSON(((github.event_name == 'push' && startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha"}' || '"ubuntu-24.04"') }}
+    # Container provides Rust 1.98.0 + cc/gcc linker (bare dal2alpha runner has no C toolchain).
+    container: rust:1.98.0-bookworm@sha256:82150a52ec202c1b14d7817e14516c392bb7f5cfebd88f1ed531cb37ebd39922
 
     steps:
     - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5  # v4
       with:
         persist-credentials: false
 
-    - name: Set up Rust toolchain
-      uses: dtolnay/rust-toolchain@6c977a6ca4077a0ceb28ffbe03f59d46e9ac8772  # master (2026-08)
-      with:
-        toolchain: "1.98.0"
-        components: clippy, rustfmt
+    - name: Install Rust components
+      run: rustup component add clippy rustfmt llvm-tools-preview
 
     - name: Install cargo-llvm-cov
       uses: taiki-e/install-action@899b013517f9e7774591216672bf75a46bb9a481  # v2.9.4
@@ -286,8 +283,8 @@ jobs:
       uses: actions/cache@6f8efc29b200d32929f49075959781ed54ec270c  # v3
       with:
         path: |
-          ~/.cargo/registry
-          ~/.cargo/git
+          /usr/local/cargo/registry
+          /usr/local/cargo/git
           engines/testserver-rs/target
         key: ${{ runner.os }}-cargo-testserver-rs-${{ hashFiles('engines/testserver-rs/Cargo.lock') }}
         restore-keys: |
@@ -328,17 +325,16 @@ jobs:
     if: needs.changes.outputs.hub_router_rs == 'true' || github.base_ref == 'main'
     # Positive-trust routing: dal2alpha only for same-repo non-main pushes / same-repo PRs into non-main; all else GitHub-hosted.
     runs-on: ${{ fromJSON(((github.event_name == 'push' && startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha"}' || '"ubuntu-24.04"') }}
+    # Container provides Rust 1.98.0 + cc/gcc linker + make (bare dal2alpha runner has none).
+    container: rust:1.98.0-bookworm@sha256:82150a52ec202c1b14d7817e14516c392bb7f5cfebd88f1ed531cb37ebd39922
 
     steps:
     - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5  # v4
       with:
         persist-credentials: false
 
-    - name: Set up Rust toolchain
-      uses: dtolnay/rust-toolchain@6c977a6ca4077a0ceb28ffbe03f59d46e9ac8772  # master (2026-08)
-      with:
-        toolchain: "1.98.0"
-        components: clippy, rustfmt
+    - name: Install Rust components
+      run: rustup component add clippy rustfmt llvm-tools-preview
 
     - name: Install cargo-llvm-cov
       uses: taiki-e/install-action@899b013517f9e7774591216672bf75a46bb9a481  # v2.9.4
@@ -354,8 +350,8 @@ jobs:
       uses: actions/cache@6f8efc29b200d32929f49075959781ed54ec270c  # v3
       with:
         path: |
-          ~/.cargo/registry
-          ~/.cargo/git
+          /usr/local/cargo/registry
+          /usr/local/cargo/git
           services/hub-router-rs/target
         key: ${{ runner.os }}-cargo-hub-router-rs-${{ hashFiles('services/hub-router-rs/Cargo.lock') }}
         restore-keys: |
@@ -435,26 +431,21 @@ jobs:
     if: needs.changes.outputs.portal == 'true' || github.base_ref == 'main'
     # Positive-trust routing: dal2alpha only for same-repo non-main pushes / same-repo PRs into non-main; all else GitHub-hosted.
     runs-on: ${{ fromJSON(((github.event_name == 'push' && startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha"}' || '"ubuntu-24.04"') }}
+    # Official Playwright image matching portal/package-lock.json (1.65.1): provides Node.js 22+ and Chromium + OS deps without sudo/apt-get.
+    container: mcr.microsoft.com/playwright:v1.65.1-noble@sha256:1507cbfc550a63a6b7396791ca4f00df17beb56342d2447b3f106c306f525579
 
     steps:
     - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5  # v4
       with:
         persist-credentials: false
 
-    - name: Set up Node.js
-      uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020  # v4
-      with:
-        node-version: ${{ env.NODE_VERSION }}
-        cache: npm
-        cache-dependency-path: portal/package-lock.json
-
     - name: Install dependencies
       working-directory: portal
       run: npm ci
 
-    - name: Install Playwright browsers
+    - name: Ensure Playwright Chromium is available
       working-directory: portal
-      run: npx playwright install --with-deps chromium
+      run: npx playwright install chromium
 
     - name: Run Playwright e2e tests
       working-directory: portal
@@ -666,16 +657,6 @@ jobs:
       needs.build-images.result != 'failure' && needs.build-images.result != 'cancelled'
     # Positive-trust routing: dal2alpha only for same-repo non-main pushes / same-repo PRs into non-main; all else GitHub-hosted.
     runs-on: ${{ fromJSON(((github.event_name == 'push' && startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha"}' || '"ubuntu-24.04"') }}
-    services:
-      redis:
-        image: redis:7
-        options: >-
-          --health-cmd "redis-cli ping"
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
-        ports:
-          - 6379:6379
 
     steps:
     - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5  # v4
@@ -697,8 +678,6 @@ jobs:
         uv pip install --system --require-hashes -r requirements-kms.txt
 
     - name: Run cross-module seam integration tests
-      env:
-        REDIS_URL: redis://localhost:6379
       run: python3 -m pytest hub_api/tests/integration/ -v
 
   # The ONLY required check. Always reports (if: always()) so path-scoped skips never stall the PR.
