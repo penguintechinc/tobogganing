@@ -504,8 +504,12 @@ jobs:
 
     - name: Run Trivy filesystem scanning
       uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1  # v0.35.0
+      env:
+        # Use ghcr.io (allowed by dal2-alpha-ci-egress CNP; mirror.gcr.io times out on HTTPS).
+        TRIVY_DB_REPOSITORY: ghcr.io/aquasecurity/trivy-db:2
+        TRIVY_JAVA_DB_REPOSITORY: ghcr.io/aquasecurity/trivy-java-db:1
       with:
-        trivy-version: 'v0.69.3'
+        version: 'v0.69.3'
         scan-type: 'fs'
         scan-ref: '.'
         format: 'sarif'
@@ -635,18 +639,23 @@ jobs:
 
     - name: Run Trivy vulnerability scanner
       uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1  # v0.35.0
+      env:
+        # Use ghcr.io (allowed by dal2-alpha-ci-egress CNP; mirror.gcr.io times out on HTTPS).
+        TRIVY_DB_REPOSITORY: ghcr.io/aquasecurity/trivy-db:2
+        TRIVY_JAVA_DB_REPOSITORY: ghcr.io/aquasecurity/trivy-java-db:1
       with:
-        trivy-version: 'v0.69.3'
+        version: 'v0.69.3'
         scan-type: 'fs'
         scan-ref: '.'
         format: 'sarif'
         output: 'trivy-results.sarif'
 
     - name: Upload Trivy scan results to GitHub Security tab
-      uses: github/codeql-action/upload-sarif@8dca8a82e2fa1a2c8908956f711300f9c4a4f4f6  # v2
+      uses: github/codeql-action/upload-sarif@ebcb5b36ded6beda4ceefea6a8bc4cc885255bb3  # v3
       if: always()
       with:
         sarif_file: 'trivy-results.sarif'
+        category: 'trivy-release'
 
   # Integration tests
   integration-test:

@@ -26,9 +26,18 @@ app.post('/api/v1/auth/login', (req, res) => {
   }
 
   if (email === 'test@example.com' && password === 'testpass') {
+    const accessToken = createToken('test-user', 'test-tenant', 'admin');
+    const refreshToken = createToken('test-user', 'test-tenant', 'admin');
+    // Match real hub_api cookie-auth contract: authStorage.readCachedClaims()
+    // checks for the readable csrf_token cookie across full page reloads.
+    res.setHeader('Set-Cookie', [
+      'csrf_token=mock-csrf-token; Path=/; SameSite=Lax',
+      `access_token=${accessToken}; Path=/; HttpOnly; SameSite=Lax`,
+      `refresh_token=${refreshToken}; Path=/; HttpOnly; SameSite=Lax`,
+    ]);
     return res.status(200).json({
-      access_token: createToken('test-user', 'test-tenant', 'admin'),
-      refresh_token: createToken('test-user', 'test-tenant', 'admin'),
+      access_token: accessToken,
+      refresh_token: refreshToken,
       expires_in: 3600,
       token_type: 'Bearer',
     });

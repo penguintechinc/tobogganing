@@ -24,14 +24,14 @@ repository = "https://github.com/penguintechinc/tobogganing"
 [workspace.dependencies]
 # core
 async-trait = "=0.1.92"
-thiserror = "=2.0.20"
+thiserror = "=2.0.21"
 tracing = "=0.1.44"
 tracing-subscriber = "=0.3.23"
 jsonwebtoken = "=11.0.0"
 figment = "=0.10.19"
 clap = "=4.6.6"
-serde = "=1.0.229"
-serde_json = "=1.0.151"
+serde = "=1.0.230"
+serde_json = "=1.0.157"
 tokio = "=1.54.1"
 tokio-util = "=0.7.19"
 # Zero-copy UDP packet framing in hub-router-ports' listener hot path
@@ -86,10 +86,10 @@ tower-http = "=0.7.1"
 # tag per the org's dependency-pinning policy for pre-registry internal
 # packages (mirrors agents/node-agent's and engines/testserver-rs's
 # identical pin).
-penguin-aaa = { git = "https://github.com/penguintechinc/penguin-libs", tag = "rust-aaa-v0.1.0", version = "=0.1.0" }
+penguin-aaa = { git = "https://github.com/penguintechinc/penguin-libs", rev = "c652639f11f5098d3486575135359735edd9a502", version = "=0.2.0" }
 # EC P-256 keypair generation for ES256 JWT tests only (mirrors
 # testserver-rs's pin exactly) — never used outside #[cfg(test)]/tests/.
-p256 = "=0.13.2"
+p256 = "=0.14.0"
 rand_core = { version = "=0.6.4", features = ["getrandom"] }
 # HMAC-SHA256 token forging for the HS256 alg-confusion regression tests
 # only (mirrors testserver-rs's/penguin-aaa's own test-suite pins exactly)

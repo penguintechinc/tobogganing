@@ -160,7 +160,10 @@ mod tests {
     /// good only for round-tripping in this test, never a committed key
     /// value.
     fn generate_test_keypair() -> (String, String) {
-        let signing_key = SigningKey::random(&mut rand_core::OsRng);
+        let mut key_bytes = [0u8; 32];
+        rand_core::RngCore::fill_bytes(&mut rand_core::OsRng, &mut key_bytes);
+        let signing_key = SigningKey::from_slice(&key_bytes)
+            .expect("32 random bytes must form a valid P-256 scalar");
         let private_pem = signing_key
             .to_pkcs8_pem(LineEnding::LF)
             .expect("encoding a freshly generated P-256 key as PKCS#8 PEM must succeed")
@@ -187,10 +190,11 @@ mod tests {
             )
             .expect("signing with a valid EC key must succeed");
 
-        let verifier = Es256Verifier::from_public_key_pem(public_pem.as_bytes())
-            .expect("the matching public key must load")
-            .with_audience("headend")
-            .with_issuer("node-agent-test");
+        let verifier = Es256Verifier::builder(public_pem.as_bytes())
+            .audience("headend")
+            .issuer("node-agent-test")
+            .build()
+            .expect("the matching public key must load");
         let claims = verifier
             .verify(&token)
             .expect("a token signed above must verify against the matching public key");

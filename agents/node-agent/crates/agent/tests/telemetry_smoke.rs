@@ -165,7 +165,10 @@ async fn spawn_mock_collector() -> (String, Arc<Counts>, CancellationToken) {
 /// `tests/` can't reach a binary-only crate's internal test code.
 fn generate_test_ec_key_pem() -> String {
     use p256::pkcs8::EncodePrivateKey;
-    let signing_key = p256::ecdsa::SigningKey::random(&mut rand_core::OsRng);
+    let mut key_bytes = [0u8; 32];
+    rand_core::RngCore::fill_bytes(&mut rand_core::OsRng, &mut key_bytes);
+    let signing_key = p256::ecdsa::SigningKey::from_slice(&key_bytes)
+        .expect("32 random bytes must form a valid P-256 scalar");
     signing_key
         .to_pkcs8_pem(p256::pkcs8::LineEnding::LF)
         .expect("encoding a freshly generated P-256 key as PKCS#8 PEM must succeed")
