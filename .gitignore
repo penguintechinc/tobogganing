@@ -1,4 +1,4 @@
-# SASEWaddle .gitignore
+# Tobogganing .gitignore
 
 # Security - Never commit these
 # Next.js
@@ -30,6 +30,8 @@ config.yaml
 config.json
 *config*.yaml
 *config*.json
+# ...but .pre-commit-config.yaml is required tooling, not sensitive data
+!.pre-commit-config.yaml
 .env
 .env.local
 .env.*.local
@@ -118,9 +120,8 @@ obj/
 *.tmp
 vendor/
 
-# Lock files
-package-lock.json
-yarn.lock
+# Lock files — committed per dependency pinning standards (npm ci requires package-lock.json)
+# yarn.lock
 pnpm-lock.yaml
 Gemfile.lock
 Pipfile.lock
@@ -154,7 +155,9 @@ temp/
 *.bak
 
 # Build artifacts
-sasewaddle-*
+tobogganing-*
 releases/
 artifacts/
 
+# Git worktrees
+.worktrees/
