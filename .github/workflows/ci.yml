@@ -24,7 +24,7 @@ jobs:
   # Scope detection for release-bound PRs. PR -> main, push, release => everything runs.
   changes:
     # Positive-trust routing: dal2alpha only for same-repo non-main pushes / same-repo PRs into non-main; all else GitHub-hosted.
-    runs-on: ${{ fromJSON(((github.event_name == 'push' && startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha"}' || '"ubuntu-24.04"') }}
+    runs-on: ${{ fromJSON(((github.event_name == 'push' && startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha","labels":["dal2-alpha-ci"]}' || '"ubuntu-24.04"') }}
     outputs:
       python: ${{ steps.f.outputs.python }}
       go: ${{ steps.f.outputs.go }}
@@ -90,7 +90,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.python == 'true' || github.base_ref == 'main'
     # Positive-trust routing: dal2alpha only for same-repo non-main pushes / same-repo PRs into non-main; all else GitHub-hosted.
-    runs-on: ${{ fromJSON(((github.event_name == 'push' && startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha"}' || '"ubuntu-24.04"') }}
+    runs-on: ${{ fromJSON(((github.event_name == 'push' && startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha","labels":["dal2-alpha-ci"]}' || '"ubuntu-24.04"') }}
     strategy:
       matrix:
         python-version: [3.13]
@@ -156,7 +156,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.go == 'true' || github.base_ref == 'main'
     # Positive-trust routing: dal2alpha only for same-repo non-main pushes / same-repo PRs into non-main; all else GitHub-hosted.
-    runs-on: ${{ fromJSON(((github.event_name == 'push' && startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha"}' || '"ubuntu-24.04"') }}
+    runs-on: ${{ fromJSON(((github.event_name == 'push' && startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha","labels":["dal2-alpha-ci"]}' || '"ubuntu-24.04"') }}
     # Container provides Go 1.25 + gcc (required by `go test -race` / CGO; bare dal2alpha runner has no C compiler).
     container: golang:1.25-bookworm@sha256:3b4a11519ad929d1e1d261a12cff056f0c85b735253d7d861346b9c6f8b36437
     strategy:
@@ -206,7 +206,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.node_agent == 'true' || github.base_ref == 'main'
     # Positive-trust routing: dal2alpha only for same-repo non-main pushes / same-repo PRs into non-main; all else GitHub-hosted.
-    runs-on: ${{ fromJSON(((github.event_name == 'push' && startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha"}' || '"ubuntu-24.04"') }}
+    runs-on: ${{ fromJSON(((github.event_name == 'push' && startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha","labels":["dal2-alpha-ci"]}' || '"ubuntu-24.04"') }}
     # Container provides Rust 1.98.0 + cc/gcc linker (bare dal2alpha runner has no C toolchain).
     container: rust:1.98.0-bookworm@sha256:82150a52ec202c1b14d7817e14516c392bb7f5cfebd88f1ed531cb37ebd39922
 
@@ -257,7 +257,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.testserver_rs == 'true' || github.base_ref == 'main'
     # Positive-trust routing: dal2alpha only for same-repo non-main pushes / same-repo PRs into non-main; all else GitHub-hosted.
-    runs-on: ${{ fromJSON(((github.event_name == 'push' && startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha"}' || '"ubuntu-24.04"') }}
+    runs-on: ${{ fromJSON(((github.event_name == 'push' && startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha","labels":["dal2-alpha-ci"]}' || '"ubuntu-24.04"') }}
     # Container provides Rust 1.98.0 + cc/gcc linker (bare dal2alpha runner has no C toolchain).
     container: rust:1.98.0-bookworm@sha256:82150a52ec202c1b14d7817e14516c392bb7f5cfebd88f1ed531cb37ebd39922
 
@@ -324,7 +324,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.hub_router_rs == 'true' || github.base_ref == 'main'
     # Positive-trust routing: dal2alpha only for same-repo non-main pushes / same-repo PRs into non-main; all else GitHub-hosted.
-    runs-on: ${{ fromJSON(((github.event_name == 'push' && startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha"}' || '"ubuntu-24.04"') }}
+    runs-on: ${{ fromJSON(((github.event_name == 'push' && startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha","labels":["dal2-alpha-ci"]}' || '"ubuntu-24.04"') }}
     # Container provides Rust 1.98.0 + cc/gcc linker + make (bare dal2alpha runner has none).
     container: rust:1.98.0-bookworm@sha256:82150a52ec202c1b14d7817e14516c392bb7f5cfebd88f1ed531cb37ebd39922
 
@@ -386,7 +386,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.netsvcs_dns == 'true' || github.base_ref == 'main'
     # Positive-trust routing: dal2alpha only for same-repo non-main pushes / same-repo PRs into non-main; all else GitHub-hosted.
-    runs-on: ${{ fromJSON(((github.event_name == 'push' && startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha"}' || '"ubuntu-24.04"') }}
+    runs-on: ${{ fromJSON(((github.event_name == 'push' && startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha","labels":["dal2-alpha-ci"]}' || '"ubuntu-24.04"') }}
 
     steps:
     - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5  # v4
@@ -430,7 +430,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.portal == 'true' || github.base_ref == 'main'
     # Positive-trust routing: dal2alpha only for same-repo non-main pushes / same-repo PRs into non-main; all else GitHub-hosted.
-    runs-on: ${{ fromJSON(((github.event_name == 'push' && startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha"}' || '"ubuntu-24.04"') }}
+    runs-on: ${{ fromJSON(((github.event_name == 'push' && startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha","labels":["dal2-alpha-ci"]}' || '"ubuntu-24.04"') }}
     # Official Playwright image matching portal/package-lock.json (1.65.1): provides Node.js 22+ and Chromium + OS deps without sudo/apt-get.
     container: mcr.microsoft.com/playwright:v1.65.1-noble@sha256:1507cbfc550a63a6b7396791ca4f00df17beb56342d2447b3f106c306f525579
 
@@ -460,7 +460,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.scan == 'true' || github.base_ref == 'main'
     # Positive-trust routing: dal2alpha only for same-repo non-main pushes / same-repo PRs into non-main; all else GitHub-hosted.
-    runs-on: ${{ fromJSON(((github.event_name == 'push' && startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha"}' || '"ubuntu-24.04"') }}
+    runs-on: ${{ fromJSON(((github.event_name == 'push' && startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha","labels":["dal2-alpha-ci"]}' || '"ubuntu-24.04"') }}
     permissions:
       contents: read
       security-events: write
@@ -528,7 +528,7 @@ jobs:
       needs.test-headend.result != 'failure' && needs.test-headend.result != 'cancelled' &&
       needs.security-scan.result != 'failure' && needs.security-scan.result != 'cancelled'
     # Positive-trust routing: dal2alpha only for same-repo non-main pushes / same-repo PRs into non-main; all else GitHub-hosted (TEMPORARY exception 2: PR image builds stay hosted).
-    runs-on: ${{ fromJSON((github.event_name == 'push' && startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/main') && '{"group":"dal2alpha"}' || '"ubuntu-24.04"') }}
+    runs-on: ${{ fromJSON((github.event_name == 'push' && startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/main') && '{"group":"dal2alpha","labels":["dal2-alpha-ci"]}' || '"ubuntu-24.04"') }}
     permissions:
       contents: read
       packages: write
@@ -623,7 +623,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.scan == 'true' || github.base_ref == 'main'
     # Positive-trust routing: dal2alpha only for same-repo non-main pushes / same-repo PRs into non-main; all else GitHub-hosted.
-    runs-on: ${{ fromJSON(((github.event_name == 'push' && startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha"}' || '"ubuntu-24.04"') }}
+    runs-on: ${{ fromJSON(((github.event_name == 'push' && startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha","labels":["dal2-alpha-ci"]}' || '"ubuntu-24.04"') }}
     permissions:
       contents: read
       security-events: write
@@ -656,7 +656,7 @@ jobs:
       (needs.changes.outputs.python == 'true' || github.base_ref == 'main') &&
       needs.build-images.result != 'failure' && needs.build-images.result != 'cancelled'
     # Positive-trust routing: dal2alpha only for same-repo non-main pushes / same-repo PRs into non-main; all else GitHub-hosted.
-    runs-on: ${{ fromJSON(((github.event_name == 'push' && startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha"}' || '"ubuntu-24.04"') }}
+    runs-on: ${{ fromJSON(((github.event_name == 'push' && startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha","labels":["dal2-alpha-ci"]}' || '"ubuntu-24.04"') }}
 
     steps:
     - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5  # v4
@@ -686,7 +686,7 @@ jobs:
     needs: [changes, test-manager, test-headend, test-node-agent, test-testserver-rs, test-hub-router-rs, test-netsvcs-dns, test-portal-e2e, security-scan, security-scan-release, build-images, integration-test]
     if: always()
     # Positive-trust routing: dal2alpha only for same-repo non-main pushes / same-repo PRs into non-main; all else GitHub-hosted.
-    runs-on: ${{ fromJSON(((github.event_name == 'push' && startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha"}' || '"ubuntu-24.04"') }}
+    runs-on: ${{ fromJSON(((github.event_name == 'push' && startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha","labels":["dal2-alpha-ci"]}' || '"ubuntu-24.04"') }}
     steps:
     - name: Verify scoped jobs (a failed or cancelled expected job fails the gate)
       env:
