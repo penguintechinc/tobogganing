@@ -330,12 +330,27 @@ mod tests {
         assert_ne!(a, b);
     }
 
-    /// This process runs unprivileged, so binding `DHCP_CLIENT_PORT` (68,
-    /// a privileged port) fails immediately — exercising `run`'s
-    /// error-and-retry loop iteration plus the shutdown-vs-sleep `select!`
-    /// without waiting out `LEASE_RETRY_INTERVAL`.
+    /// Serialize tests that expect binding `DHCP_CLIENT_PORT` (68) to fail:
+    /// unprivileged processes fail with `EACCES`, while root containers (CI)
+    /// can bind port 68 unless a guard socket already holds it (`EADDRINUSE`).
+    static PORT_68_GUARD: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+    async fn lock_unavailable_dhcp_client_port(
+    ) -> (tokio::sync::MutexGuard<'static, ()>, Option<UdpSocket>) {
+        let guard = PORT_68_GUARD.lock().await;
+        let held = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, DHCP_CLIENT_PORT))
+            .await
+            .ok();
+        (guard, held)
+    }
+
+    /// Binding `DHCP_CLIENT_PORT` (68) fails immediately (either `EACCES`
+    /// unprivileged or `EADDRINUSE` when `lock_unavailable_dhcp_client_port`
+    /// holds it) — exercising `run`'s error-and-retry loop iteration plus the
+    /// shutdown-vs-sleep `select!` without waiting out `LEASE_RETRY_INTERVAL`.
     #[tokio::test(flavor = "multi_thread")]
     async fn run_logs_and_retries_when_the_client_socket_cannot_bind_then_stops_on_cancel() {
+        let (_guard, _held) = lock_unavailable_dhcp_client_port().await;
         let shutdown = CancellationToken::new();
         let shutdown_clone = shutdown.clone();
         tokio::spawn(async move {
@@ -354,10 +369,11 @@ mod tests {
 
     #[tokio::test]
     async fn acquire_lease_fails_when_the_privileged_client_port_is_unavailable() {
+        let (_guard, _held) = lock_unavailable_dhcp_client_port().await;
         let chaddr = [0x02, 0x01, 0x02, 0x03, 0x04, 0x05];
         let err = acquire_lease(&chaddr, None)
             .await
-            .expect_err("binding the privileged DHCP client port must fail unprivileged");
+            .expect_err("binding the DHCP client port must fail when unavailable");
         assert!(matches!(err, AgentError::Io(_)));
     }
 }

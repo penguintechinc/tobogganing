@@ -16,6 +16,12 @@ from hub_api.core.backup.manager import BackupManager
 from hub_api.scheduler.registry import clear_handlers, handler_for
 
 
+def _await_kwargs(mock: Any) -> dict[str, Any]:
+    """Kwargs of the last await on ``mock``; fails loudly if it was never awaited."""
+    assert mock.await_args is not None, "mock was never awaited"
+    return dict(mock.await_args.kwargs)
+
+
 def _run_cli(argv: list[str], mgr: MagicMock) -> None:
     """Run backup_cli with a patched BackupManager."""
     with (
@@ -33,21 +39,21 @@ class TestCliTenantScope:
         mgr = MagicMock()
         mgr.create_backup = AsyncMock(return_value={"file_path": "/b/x"})
         _run_cli(["create", "--tenant-id", "t-1"], mgr)
-        assert mgr.create_backup.await_args.kwargs["tenant_id"] == "t-1"
+        assert _await_kwargs(mgr.create_backup)["tenant_id"] == "t-1"
 
     def test_create_default_whole_db(self) -> None:
         """Create without --tenant-id is whole-DB."""
         mgr = MagicMock()
         mgr.create_backup = AsyncMock(return_value={"file_path": "/b/x"})
         _run_cli(["create"], mgr)
-        assert mgr.create_backup.await_args.kwargs["tenant_id"] is None
+        assert _await_kwargs(mgr.create_backup)["tenant_id"] is None
 
     def test_restore_with_tenant(self) -> None:
         """Restore forwards --tenant-id."""
         mgr = MagicMock()
         mgr.restore_backup = AsyncMock(return_value={"total_rows_restored": 3})
         _run_cli(["restore", "p.json", "--tenant-id", "t-2"], mgr)
-        assert mgr.restore_backup.await_args.kwargs["tenant_id"] == "t-2"
+        assert _await_kwargs(mgr.restore_backup)["tenant_id"] == "t-2"
 
 
 def _manager(tmp_path: Path) -> tuple[BackupManager, MagicMock]:
@@ -68,7 +74,7 @@ class TestScheduleBackup:
         clear_handlers()
         mgr, db = _manager(tmp_path)
         job_id = await mgr.schedule_backup("t-1", 3600, compress=True)
-        kw = db.scheduled_jobs.async_insert.await_args.kwargs
+        kw = _await_kwargs(db.scheduled_jobs.async_insert)
         assert kw["id"] == job_id
         assert kw["tenant"] == "t-1"
         assert kw["module"] == "core_backup"
@@ -108,7 +114,7 @@ class TestRunScheduledBackup:
                 "t-1", json.dumps({"compress": False}), db=MagicMock()
             )
         assert out == {"ok": 1}
-        kw = cls.return_value.create_backup.await_args.kwargs
+        kw = _await_kwargs(cls.return_value.create_backup)
         assert kw["tenant_id"] == "t-1"
         assert kw["compress"] is False
 
@@ -120,7 +126,7 @@ class TestRunScheduledBackup:
         ):
             cls.return_value.create_backup = AsyncMock(return_value={})
             await backup_tasks._run_scheduled_backup_async("t", {"encrypt": True}, db=MagicMock())
-        assert cls.return_value.create_backup.await_args.kwargs["encryption_key"] == "k"
+        assert _await_kwargs(cls.return_value.create_backup)["encryption_key"] == "k"
 
     async def test_encrypt_without_key_fails(self) -> None:
         """Encrypt without env key fails loudly."""

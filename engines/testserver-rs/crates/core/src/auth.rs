@@ -70,9 +70,9 @@ impl std::fmt::Debug for JwtVerifier {
 impl JwtVerifier {
     /// Builds an ES256 verifier from an EC P-256 public key in PEM
     /// (`-----BEGIN PUBLIC KEY-----`, SPKI/DER) format, via
-    /// [`penguin_aaa::Es256Verifier::from_public_key_pem`]. No audience or
-    /// issuer is pinned — this service has never required a specific
-    /// `aud`/`iss`, and this migration doesn't change that.
+    /// [`penguin_aaa::Es256Verifier::builder`], pinning expected `iss`
+    /// (`TESTSERVER_JWT_ISSUER`, default `"tobogganing"`) and `aud`
+    /// (`TESTSERVER_JWT_AUDIENCE`, default `"testserver"`).
     ///
     /// `penguin_aaa` derives the accepted algorithm from the key's own
     /// type, never from a caller-supplied `Algorithm` enum, so a token
@@ -80,7 +80,14 @@ impl JwtVerifier {
     /// reuses this public key as an HMAC secret — or one claiming
     /// `alg: none` is rejected before signature verification ever runs.
     pub fn new_es256(public_key_pem: &[u8]) -> Result<Self, JwtKeyError> {
-        let inner = penguin_aaa::Es256Verifier::from_public_key_pem(public_key_pem)?;
+        let issuer =
+            std::env::var("TESTSERVER_JWT_ISSUER").unwrap_or_else(|_| "tobogganing".to_string());
+        let audience =
+            std::env::var("TESTSERVER_JWT_AUDIENCE").unwrap_or_else(|_| "testserver".to_string());
+        let inner = penguin_aaa::Es256Verifier::builder(public_key_pem)
+            .issuer(&issuer)
+            .audience(&audience)
+            .build()?;
         Ok(Self {
             inner: Arc::new(inner),
         })
@@ -125,7 +132,10 @@ mod tests {
     /// resembling real key material ever lands in source control (mirrors
     /// `agents/node-agent`'s `generate_test_ec_key_pem`).
     fn generate_test_keypair() -> (String, String) {
-        let signing_key = SigningKey::random(&mut rand_core::OsRng);
+        let mut key_bytes = [0u8; 32];
+        rand_core::RngCore::fill_bytes(&mut rand_core::OsRng, &mut key_bytes);
+        let signing_key = SigningKey::from_slice(&key_bytes)
+            .expect("32 random bytes must form a valid P-256 scalar");
         let private_pem = signing_key
             .to_pkcs8_pem(LineEnding::LF)
             .expect("encoding a freshly generated P-256 key as PKCS#8 PEM must succeed")
@@ -155,10 +165,11 @@ mod tests {
     ) -> Claims {
         Claims {
             sub: sub.to_string(),
-            iss: "testserver-test".to_string(),
+            iss: "tobogganing".to_string(),
             aud: "testserver".to_string(),
             iat: now(),
             exp,
+            nbf: None,
             scope: scope.to_string(),
             tenant: tenant.map(str::to_string),
             teams: Vec::new(),

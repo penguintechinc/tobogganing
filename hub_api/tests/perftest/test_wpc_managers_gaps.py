@@ -72,7 +72,9 @@ async def test_authenticate_device_query_error_fail_closed() -> None:
     """A query error during authentication fails closed (returns None)."""
     bad_db = MagicMock()
     bad_db.device_api_keys.api_key_hash = MagicMock()
-    bad_db.device_api_keys.api_key_hash.__eq__ = MagicMock(side_effect=RuntimeError("boom"))
+    setattr(
+        bad_db.device_api_keys.api_key_hash, "__eq__", MagicMock(side_effect=RuntimeError("boom"))
+    )
 
     mgr = DeviceManager(bad_db, "tenant-err")
     result = await mgr.authenticate_device("some-key")
@@ -227,7 +229,11 @@ async def test_verify_secret_exception_fail_closed() -> None:
     """A query error during verify_secret fails closed (returns None)."""
     bad_db = MagicMock()
     bad_db.device_enrollment_secrets.tenant = MagicMock()
-    bad_db.device_enrollment_secrets.tenant.__eq__ = MagicMock(side_effect=RuntimeError("boom"))
+    setattr(
+        bad_db.device_enrollment_secrets.tenant,
+        "__eq__",
+        MagicMock(side_effect=RuntimeError("boom")),
+    )
 
     mgr = EnrollmentManager(bad_db, "tenant-em-err")
     result = await mgr.verify_secret("whatever")
@@ -281,8 +287,10 @@ async def test_verify_secret_any_tenant_exception_fail_closed() -> None:
     """
     bad_db = MagicMock()
     bad_db.device_enrollment_secrets.secret_hash = MagicMock()
-    bad_db.device_enrollment_secrets.secret_hash.__eq__ = MagicMock(
-        side_effect=RuntimeError("boom")
+    setattr(
+        bad_db.device_enrollment_secrets.secret_hash,
+        "__eq__",
+        MagicMock(side_effect=RuntimeError("boom")),
     )
 
     result = await verify_secret_any_tenant(bad_db, "whatever")

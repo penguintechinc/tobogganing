@@ -6,6 +6,7 @@ metadata keys only, and never a token value or metadata value.
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from unittest.mock import patch
 
 import pytest
@@ -43,7 +44,7 @@ async def test_token_issuance_emits_masked_audit(app_with_jwt: Quart) -> None:  
         datacenter="dc1",
         headend_url="https://h.example.com",
         status="active",
-        last_heartbeat=None,
+        last_heartbeat=datetime.now(UTC),
         client_count=0,
         tenant="acme",
     )

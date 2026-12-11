@@ -15,13 +15,15 @@ import pytest_asyncio
 from penguin_dal import AsyncDB
 from quart import Quart
 
+from hub_api.app_types import HubApp
+
 URL = "/api/v1/netsvcs/resolver-settings"
 TEAM_A = str(uuid4())
 TEAM_B = str(uuid4())
 
 
 @pytest.fixture
-def app_with_netsvcs(app: Quart, mock_db: MagicMock) -> Quart:
+def app_with_netsvcs(app: HubApp, mock_db: MagicMock) -> Quart:
     """Test app with the netsvcs module registered."""
     from hub_api.crypto import InAppKeyProvider, generate_rsa_key_pair
     from hub_api.modules.netsvcs import module as netsvcs_module
@@ -39,7 +41,7 @@ def app_with_netsvcs(app: Quart, mock_db: MagicMock) -> Quart:
 
 
 @pytest_asyncio.fixture
-async def rapp(app_with_netsvcs: Quart, real_dal: AsyncDB, monkeypatch: Any) -> Quart:
+async def rapp(app_with_netsvcs: HubApp, real_dal: AsyncDB, monkeypatch: Any) -> HubApp:
     """Point every get_db() the blueprints use at real_dal."""
     import hub_api.app
     import hub_api.modules.netsvcs.api.resolver_settings as rs
@@ -77,7 +79,7 @@ def _flags_on() -> Any:
 
 
 @pytest.mark.asyncio
-async def test_get_returns_defaults_then_put_persists(rapp: Quart) -> None:
+async def test_get_returns_defaults_then_put_persists(rapp: HubApp) -> None:
     """GET defaults; PUT partial update persists, bumps version, GET reflects it."""
     from hub_api.modules.netsvcs.managers.config_service import (
         DEFAULT_RESOLVER_SETTINGS,
@@ -108,7 +110,7 @@ async def test_get_returns_defaults_then_put_persists(rapp: Quart) -> None:
     "payload",
     [{}, {"cache_ttl": -1}, {"cache_ttl": 86401}, {"cache_max_entries": 10_000_001}],
 )
-async def test_put_rejects_invalid(rapp: Quart, payload: dict[str, Any]) -> None:
+async def test_put_rejects_invalid(rapp: HubApp, payload: dict[str, Any]) -> None:
     """Empty body and out-of-range values are 400 and write nothing."""
     tenant = f"t-{uuid4()}"
     h = await _token(rapp, tenant)
@@ -120,7 +122,7 @@ async def test_put_rejects_invalid(rapp: Quart, payload: dict[str, Any]) -> None
 
 
 @pytest.mark.asyncio
-async def test_put_rejects_wrong_type(rapp: Quart) -> None:
+async def test_put_rejects_wrong_type(rapp: HubApp) -> None:
     """quart-schema request validation rejects a non-bool for a bool field."""
     h = await _token(rapp, f"t-{uuid4()}")
     r = await rapp.test_client().put(URL, headers=h, json={"cache_enabled": "nope"})
@@ -128,7 +130,7 @@ async def test_put_rejects_wrong_type(rapp: Quart) -> None:
 
 
 @pytest.mark.asyncio
-async def test_cross_tenant_isolation(rapp: Quart) -> None:
+async def test_cross_tenant_isolation(rapp: HubApp) -> None:
     """Tenant B never sees or alters tenant A's settings; tenant comes from JWT only."""
     ta, tb = f"a-{uuid4()}", f"b-{uuid4()}"
     ha, hb = await _token(rapp, ta), await _token(rapp, tb)
@@ -144,7 +146,7 @@ async def test_cross_tenant_isolation(rapp: Quart) -> None:
 
 
 @pytest.mark.asyncio
-async def test_scope_enforced(rapp: Quart) -> None:
+async def test_scope_enforced(rapp: HubApp) -> None:
     """dns:read cannot PUT; no token is denied."""
     c = rapp.test_client()
     ro = await _token(rapp, f"t-{uuid4()}", scope="dns:read")
@@ -154,7 +156,7 @@ async def test_scope_enforced(rapp: Quart) -> None:
 
 
 @pytest.mark.asyncio
-async def test_feature_flag_off_blocks(rapp: Quart, _flags_on: MagicMock) -> None:
+async def test_feature_flag_off_blocks(rapp: HubApp, _flags_on: MagicMock) -> None:
     """Flag OFF denies access."""
     _flags_on.return_value = False
     h = await _token(rapp, f"t-{uuid4()}")
@@ -163,7 +165,7 @@ async def test_feature_flag_off_blocks(rapp: Quart, _flags_on: MagicMock) -> Non
 
 
 @pytest.mark.asyncio
-async def test_zone_allowed_teams_roundtrip_and_config(rapp: Quart) -> None:
+async def test_zone_allowed_teams_roundtrip_and_config(rapp: HubApp) -> None:
     """allowed_teams persists via API and reaches the resolver config DTO + proto."""
     from hub_api.modules.netsvcs.grpc.server import ManagerServicer
     from hub_api.modules.netsvcs.managers.config_service import ConfigService
@@ -207,7 +209,7 @@ async def test_zone_allowed_teams_roundtrip_and_config(rapp: Quart) -> None:
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("teams", [["team-a"], [123], "notalist"])
-async def test_zone_allowed_teams_rejects_non_uuid(rapp: Quart, teams: list[Any]) -> None:
+async def test_zone_allowed_teams_rejects_non_uuid(rapp: HubApp, teams: list[Any]) -> None:
     """Team references must be UUIDs, never names."""
     h = await _token(rapp, f"t-{uuid4()}")
     r = await rapp.test_client().post(

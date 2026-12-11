@@ -185,14 +185,20 @@ async fn telemetry_pipeline_emits_logs_metrics_and_histograms() {
     );
 
     // --- 3. Boot the real gRPC health server with a seeded key cache ---
-    let signing_key = SigningKey::random(&mut rand_core::OsRng);
+    let mut key_bytes = [0u8; 32];
+    rand_core::RngCore::fill_bytes(&mut rand_core::OsRng, &mut key_bytes);
+    let signing_key =
+        SigningKey::from_slice(&key_bytes).expect("32 random bytes must form a valid P-256 scalar");
     let public_pem = VerifyingKey::from(&signing_key)
         .to_public_key_pem(LineEnding::LF)
         .expect("encoding the public key as SPKI PEM must succeed");
     let key_cache = PublicKeyCache::new("http://unused.invalid")
         .expect("building a client with no special TLS/proxy config must succeed");
     key_cache.inject_for_test(
-        penguin_aaa::Es256Verifier::from_public_key_pem(public_pem.as_bytes())
+        penguin_aaa::Es256Verifier::builder(public_pem.as_bytes())
+            .issuer("tobogganing")
+            .audience("hub-router")
+            .build()
             .expect("a freshly generated EC public key must build a verifier"),
     );
     let grpc_listener = tokio::net::TcpListener::bind("127.0.0.1:0")

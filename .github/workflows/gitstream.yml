@@ -15,7 +15,7 @@ on:
           description: the head sha
           required: true
       base_ref:
-          description: the base ref 
+          description: the base ref
           required: true
       installation_id:
           description: the installation id
@@ -31,7 +31,8 @@ on:
 jobs:
   gitStream:
     timeout-minutes: 5
-    runs-on: ubuntu-24.04
+    # Positive-trust routing: dal2alpha only for same-repo non-main pushes / same-repo PRs into non-main; all else GitHub-hosted.
+    runs-on: ${{ fromJSON(((github.event_name == 'push' && startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha"}' || '"ubuntu-24.04"') }}
     name: gitStream workflow automation
     steps:
       - name: Evaluate Rules

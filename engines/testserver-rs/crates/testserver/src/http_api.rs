@@ -816,7 +816,10 @@ mod tests {
     fn generate_test_keypair() -> (String, String) {
         use p256::ecdsa::{SigningKey, VerifyingKey};
         use p256::pkcs8::{EncodePrivateKey, EncodePublicKey, LineEnding};
-        let signing_key = SigningKey::random(&mut rand_core::OsRng);
+        let mut key_bytes = [0u8; 32];
+        rand_core::RngCore::fill_bytes(&mut rand_core::OsRng, &mut key_bytes);
+        let signing_key = SigningKey::from_slice(&key_bytes)
+            .expect("32 random bytes must form a valid P-256 scalar");
         let private_pem = signing_key
             .to_pkcs8_pem(LineEnding::LF)
             .expect("encoding a freshly generated P-256 key as PKCS#8 PEM must succeed")
@@ -866,7 +869,7 @@ mod tests {
             .as_secs() as i64;
         let claims = Claims::new(
             "test-user",
-            "testserver-test",
+            "tobogganing",
             "testserver",
             now,
             now + 3600,

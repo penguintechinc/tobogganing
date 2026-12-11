@@ -29,7 +29,7 @@ opentelemetry = { workspace = true }
 # is set alongside `git`/`tag` (matching the tagged crate's own Cargo.toml)
 # solely so `cargo-deny`'s `bans.wildcards = "deny"` doesn't flag this as an
 # unpinned dependency — resolution still comes from the pinned git tag.
-penguin-aaa = { git = "https://github.com/penguintechinc/penguin-libs", tag = "rust-aaa-v0.1.0", version = "=0.1.0" }
+penguin-aaa = { git = "https://github.com/penguintechinc/penguin-libs", rev = "c652639f11f5098d3486575135359735edd9a502", version = "=0.2.0" }
 # `decode_unverified_claims`'s own minimal base64url decode (informational
 # exp/tenant reads only — never signature verification, which stays
 # exclusively in `penguin_aaa::Es256Verifier`). Module-specific, exact-pinned
@@ -45,5 +45,5 @@ serde = { workspace = true, features = ["derive"] }
 tokio = { workspace = true, features = ["macros", "rt"] }
 # Generates a fresh, throwaway P-256 EC keypair (private PEM to sign with,
 # public PEM to verify with) at test time — never a committed key value.
-p256 = "=0.13.2"
+p256 = "=0.14.0"
 rand_core = { version = "=0.6.4", features = ["getrandom"] }

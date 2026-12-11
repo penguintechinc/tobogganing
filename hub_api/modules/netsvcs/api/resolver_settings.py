@@ -57,6 +57,17 @@ class UpdateResolverSettingsRequest:
     ioc_filtering: bool | None = None
 
 
+def _caller_tenant() -> str:
+    """Return the validated caller's tenant from the JWT claims.
+
+    Routes are guarded by @require_tenant, so missing claims is a wiring bug: fail loudly.
+    """
+    claims = current_claims()
+    if claims is None:
+        raise RuntimeError("resolver_settings reached without validated claims")
+    return str(claims["tenant"])
+
+
 @resolver_settings_bp.route("", methods=["GET"])
 @tag(["netsvcs"])
 @require_tenant
@@ -65,7 +76,7 @@ class UpdateResolverSettingsRequest:
 @validate_response(ResolverSettingsResponse)
 async def get_resolver_settings() -> tuple[Any, int]:
     """Return the caller tenant's effective resolver settings (defaults if unset)."""
-    tenant_id = current_claims()["tenant"]
+    tenant_id = _caller_tenant()
     with _tracer.start_as_current_span("netsvcs.resolver_settings.get"):
         try:
             settings = await ConfigService(get_db(), tenant_id).get_resolver_settings()
@@ -87,7 +98,7 @@ async def put_resolver_settings(data: UpdateResolverSettingsRequest) -> tuple[An
 
     Returns 400 on an empty body or an out-of-range/mistyped value.
     """
-    tenant_id = current_claims()["tenant"]
+    tenant_id = _caller_tenant()
     changes = {k: v for k, v in asdict(data).items() if v is not None}
     if not changes:
         _updates.add(1, {"outcome": "invalid"})

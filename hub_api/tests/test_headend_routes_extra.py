@@ -11,6 +11,7 @@ tcp/udp port-range formatting helpers with non-empty ranges.
 from __future__ import annotations
 
 from datetime import datetime, timezone
+from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -532,7 +533,7 @@ class TestRefreshAuthToken:
         """Call refresh_auth_token() directly within a request context."""
         from hub_api.api.headend_routes import refresh_auth_token
 
-        kwargs: dict[str, object] = {"method": "POST"}
+        kwargs: dict[str, Any] = {"method": "POST"}
         if raw_data is not None:
             kwargs["data"] = raw_data
         else:

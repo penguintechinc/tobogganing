@@ -56,11 +56,13 @@ class EmailTransport:
             password: SMTP password (defaults to SMTP_PASS env var)
             from_addr: From address (defaults to SMTP_FROM env var)
         """
-        self.host = host or os.environ.get("SMTP_HOST", "localhost")
+        self.host: str = host or os.environ.get("SMTP_HOST") or "localhost"
         self.port = port or int(os.environ.get("SMTP_PORT", "587"))
         self.user = user or os.environ.get("SMTP_USER", "")
         self.password = password or os.environ.get("SMTP_PASS", "")
-        self.from_addr = from_addr or os.environ.get("SMTP_FROM", "noreply@tobogganing.local")
+        self.from_addr: str = (
+            from_addr or os.environ.get("SMTP_FROM") or "noreply@tobogganing.local"
+        )
 
     async def send(self, to: list[str], subject: str, body: str) -> None:
         """Send email via SMTP.

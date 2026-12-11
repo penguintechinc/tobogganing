@@ -124,12 +124,19 @@ mod tests {
     }
 
     fn seed(cache: &PublicKeyCache) {
-        let key = SigningKey::random(&mut rand_core::OsRng);
+        let mut key_bytes = [0u8; 32];
+        rand_core::RngCore::fill_bytes(&mut rand_core::OsRng, &mut key_bytes);
+        let key = SigningKey::from_slice(&key_bytes)
+            .expect("32 random bytes must form a valid P-256 scalar");
         let pem = VerifyingKey::from(&key)
             .to_public_key_pem(LineEnding::LF)
             .expect("SPKI PEM encode");
         cache.inject_for_test(
-            penguin_aaa::Es256Verifier::from_public_key_pem(pem.as_bytes()).expect("verifier"),
+            penguin_aaa::Es256Verifier::builder(pem.as_bytes())
+                .issuer("tobogganing")
+                .audience("hub-router")
+                .build()
+                .expect("verifier"),
         );
     }
 

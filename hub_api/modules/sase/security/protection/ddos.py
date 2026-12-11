@@ -1,9 +1,10 @@
 """DDoS protection with advanced detection and mitigation."""
+
 from __future__ import annotations
 
 import re
 import time
-from typing import Any
+from typing import cast
 
 import redis
 import structlog
@@ -108,7 +109,7 @@ class DDoSProtection:
 
             # Count requests in the time window
             self.redis_client.zremrangebyscore(key, 0, window_start)
-            count = self.redis_client.zcard(key)
+            count = cast(int, self.redis_client.zcard(key))
 
             # Add current request
             self.redis_client.zadd(key, {str(now): now})
@@ -162,7 +163,7 @@ class DDoSProtection:
             self.redis_client.expire(key, 300)
 
             # Check if accessing too many different endpoints
-            unique_endpoints = self.redis_client.scard(key)
+            unique_endpoints = cast(int, self.redis_client.scard(key))
             if unique_endpoints > 20:
                 return True
 
@@ -171,7 +172,7 @@ class DDoSProtection:
             now = time.time()
 
             # Get last few request times
-            last_requests = self.redis_client.lrange(timing_key, 0, 9)
+            last_requests = cast(list[bytes], self.redis_client.lrange(timing_key, 0, 9))
 
             # Add current request
             self.redis_client.lpush(timing_key, now)
@@ -190,9 +191,7 @@ class DDoSProtection:
                 # Calculate variance in intervals
                 if len(intervals) > 1:
                     avg_interval = sum(intervals) / len(intervals)
-                    variance = sum(
-                        (x - avg_interval) ** 2 for x in intervals
-                    ) / len(intervals)
+                    variance = sum((x - avg_interval) ** 2 for x in intervals) / len(intervals)
 
                     # Low variance indicates bot-like behavior
                     if variance < 0.1 and avg_interval < 2:
@@ -216,7 +215,7 @@ class DDoSProtection:
 
             # Check if we have too many unique IPs in recent requests
             self.redis_client.zremrangebyscore(unique_ips_key, 0, window_start)
-            unique_ip_count = self.redis_client.zcard(unique_ips_key)
+            unique_ip_count = cast(int, self.redis_client.zcard(unique_ips_key))
 
             # If more than 50 unique IPs in 1 minute, consider it distributed
             return unique_ip_count > 50
@@ -225,9 +224,7 @@ class DDoSProtection:
             logger.error("distributed_attack_detection_error", error=str(e))
             return False
 
-    def mitigate_attack(
-        self, ip_address: str, attack_type: str, severity: str
-    ) -> None:
+    def mitigate_attack(self, ip_address: str, attack_type: str, severity: str) -> None:
         """Implement DDoS mitigation measures.
 
         Args:
@@ -272,9 +269,7 @@ class DDoSProtection:
         except Exception as e:
             logger.error("failed_to_enable_emergency_mode", error=str(e))
 
-    def _notify_attack(
-        self, ip_address: str, attack_type: str, severity: str
-    ) -> None:
+    def _notify_attack(self, ip_address: str, attack_type: str, severity: str) -> None:
         """Send notifications about DDoS attacks."""
         logger.critical(
             "ddos_attack_detected",

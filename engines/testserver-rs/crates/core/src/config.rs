@@ -206,7 +206,10 @@ mod tests {
     fn generate_test_public_key_pem() -> String {
         use p256::ecdsa::{SigningKey, VerifyingKey};
         use p256::pkcs8::{EncodePublicKey, LineEnding};
-        let signing_key = SigningKey::random(&mut rand_core::OsRng);
+        let mut key_bytes = [0u8; 32];
+        rand_core::RngCore::fill_bytes(&mut rand_core::OsRng, &mut key_bytes);
+        let signing_key = SigningKey::from_slice(&key_bytes)
+            .expect("32 random bytes must form a valid P-256 scalar");
         VerifyingKey::from(&signing_key)
             .to_public_key_pem(LineEnding::LF)
             .expect("encoding a freshly generated P-256 public key as SPKI PEM must succeed")

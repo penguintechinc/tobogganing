@@ -259,10 +259,17 @@ impl PublicKeyCache {
         let mut primary = None;
         let mut others = Vec::with_capacity(response.keys.len());
 
+        let issuer =
+            std::env::var("HUB_ROUTER_JWT_ISSUER").unwrap_or_else(|_| "tobogganing".to_string());
+        let audience =
+            std::env::var("HUB_ROUTER_JWT_AUDIENCE").unwrap_or_else(|_| "hub-router".to_string());
+
         for key in &response.keys {
-            let verifier = match penguin_aaa::Es256Verifier::from_public_key_pem(
-                key.public_key_pem.as_bytes(),
-            ) {
+            let verifier = match penguin_aaa::Es256Verifier::builder(key.public_key_pem.as_bytes())
+                .issuer(&issuer)
+                .audience(&audience)
+                .build()
+            {
                 Ok(verifier) => Arc::new(verifier),
                 Err(error) => {
                     tracing::warn!(
@@ -462,7 +469,10 @@ mod tests {
     /// generated at test time, never a fixed/committed key (mirrors
     /// `engines/testserver-rs`'s identical helper).
     fn generate_test_keypair() -> (String, String) {
-        let signing_key = SigningKey::random(&mut rand_core::OsRng);
+        let mut key_bytes = [0u8; 32];
+        rand_core::RngCore::fill_bytes(&mut rand_core::OsRng, &mut key_bytes);
+        let signing_key = SigningKey::from_slice(&key_bytes)
+            .expect("32 random bytes must form a valid P-256 scalar");
         let private_pem = signing_key
             .to_pkcs8_pem(LineEnding::LF)
             .expect("encoding a freshly generated P-256 key as PKCS#8 PEM must succeed")
@@ -483,10 +493,11 @@ mod tests {
     fn build_claims(sub: &str, tenant: Option<&str>, scope: &str, exp: i64) -> Claims {
         Claims {
             sub: sub.to_string(),
-            iss: "hub-api-test".to_string(),
+            iss: "tobogganing".to_string(),
             aud: "hub-router".to_string(),
             iat: now(),
             exp,
+            nbf: None,
             scope: scope.to_string(),
             tenant: tenant.map(str::to_string),
             teams: Vec::new(),
@@ -546,7 +557,10 @@ mod tests {
     async fn verify_inbound_accepts_valid_token_with_tenant() {
         let (private_pem, public_pem) = generate_test_keypair();
         let cache = cache_with_verifier(
-            penguin_aaa::Es256Verifier::from_public_key_pem(public_pem.as_bytes())
+            penguin_aaa::Es256Verifier::builder(public_pem.as_bytes())
+                .issuer("tobogganing")
+                .audience("hub-router")
+                .build()
                 .expect("a freshly generated EC public key must build a verifier"),
         );
         let claims = build_claims(
@@ -567,7 +581,10 @@ mod tests {
     async fn verify_inbound_rejects_missing_tenant_as_forbidden() {
         let (private_pem, public_pem) = generate_test_keypair();
         let cache = cache_with_verifier(
-            penguin_aaa::Es256Verifier::from_public_key_pem(public_pem.as_bytes())
+            penguin_aaa::Es256Verifier::builder(public_pem.as_bytes())
+                .issuer("tobogganing")
+                .audience("hub-router")
+                .build()
                 .expect("a freshly generated EC public key must build a verifier"),
         );
         // No tenant claim — structurally valid signature/claims, tenant
@@ -608,7 +625,10 @@ mod tests {
     async fn verify_inbound_rejects_hs256_alg_confusion_token() {
         let (_, public_pem) = generate_test_keypair();
         let cache = cache_with_verifier(
-            penguin_aaa::Es256Verifier::from_public_key_pem(public_pem.as_bytes())
+            penguin_aaa::Es256Verifier::builder(public_pem.as_bytes())
+                .issuer("tobogganing")
+                .audience("hub-router")
+                .build()
                 .expect("a freshly generated EC public key must build a verifier"),
         );
 
@@ -639,7 +659,10 @@ mod tests {
     async fn verify_inbound_rejects_alg_none_token() {
         let (_, public_pem) = generate_test_keypair();
         let cache = cache_with_verifier(
-            penguin_aaa::Es256Verifier::from_public_key_pem(public_pem.as_bytes())
+            penguin_aaa::Es256Verifier::builder(public_pem.as_bytes())
+                .issuer("tobogganing")
+                .audience("hub-router")
+                .build()
                 .expect("a freshly generated EC public key must build a verifier"),
         );
 

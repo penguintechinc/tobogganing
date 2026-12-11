@@ -12,8 +12,9 @@ permissions:
 jobs:
   no-stubs-gate:
     name: No-Stubs Gate (fatal)
-    # CI Runner Routing: GitHub-hosted for PRs into main AND fork PRs (untrusted code must never reach self-hosted); everything else on dal2alpha.
-    runs-on: ${{ (github.base_ref == 'main' || github.event.pull_request.head.repo.fork) && 'ubuntu-24.04' || fromJSON('{"group":"dal2alpha"}') }}
+    # CI Runner Routing: positive-trust (see ci.yml); forks and base-main PRs are GitHub-hosted.
+    # Positive-trust routing: dal2alpha only for same-repo non-main pushes / same-repo PRs into non-main; all else GitHub-hosted.
+    runs-on: ${{ fromJSON(((github.event_name == 'push' && startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha"}' || '"ubuntu-24.04"') }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5  # v4

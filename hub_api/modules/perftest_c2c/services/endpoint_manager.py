@@ -303,7 +303,7 @@ class EndpointManager:
             for data in region_data.values()
         ]
 
-        return sorted(result, key=lambda r: r["region"])
+        return sorted(result, key=lambda r: str(r["region"]))
 
     async def visible_endpoints(
         self, tenant: str, region: str | None = None

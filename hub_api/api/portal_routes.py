@@ -1,11 +1,13 @@
 """Portal manifest endpoint exposing registered modules and flags."""
+
 from __future__ import annotations
 
 from datetime import datetime, timezone
 
 import structlog
-from quart import Blueprint, current_app, jsonify
+from quart import Blueprint
 
+from hub_api.app_types import hub_app
 from hub_api.auth.middleware import current_claims, require_tenant
 from hub_api.flags import feature_enabled
 
@@ -39,7 +41,7 @@ async def get_manifest() -> tuple[dict, int]:
             role = role[0]
 
         # Build modules manifest
-        registry = current_app.registry
+        registry = hub_app().registry
         modules_dict = registry.modules()
 
         modules_list = []
@@ -47,11 +49,13 @@ async def get_manifest() -> tuple[dict, int]:
             # Build nav entries for this module
             nav_entries = []
             for nav_entry in contract.nav:
-                nav_entries.append({
-                    "label": nav_entry.label,
-                    "path": nav_entry.path,
-                    "icon": nav_entry.icon,
-                })
+                nav_entries.append(
+                    {
+                        "label": nav_entry.label,
+                        "path": nav_entry.path,
+                        "icon": nav_entry.icon,
+                    }
+                )
 
             # Evaluate flags for this module
             flags_dict = {}
@@ -69,11 +73,13 @@ async def get_manifest() -> tuple[dict, int]:
 
                 flags_dict[flag_key] = is_enabled
 
-            modules_list.append({
-                "name": module_name,
-                "nav": nav_entries,
-                "flags": flags_dict,
-            })
+            modules_list.append(
+                {
+                    "name": module_name,
+                    "nav": nav_entries,
+                    "flags": flags_dict,
+                }
+            )
 
         logger.info(
             "manifest_requested",
