@@ -4,6 +4,50 @@ All notable changes to Tobogganing will be documented in this file. New releases
 
 ---
 
+## 📦 v1.2.0 - "Module Integration & Security Hardening" (TBD - Release Branch Accumulation)
+
+### ⚠️ Upgrade: Breaking — tenant claim required on every token
+
+Every token must now carry a non-empty `tenant` claim. Nothing falls back to a `"default"` tenant anymore.
+
+- **Static tokens are rejected (401):** `HEADEND_API_TOKEN` and `ENROLLMENT_BOOTSTRAP_TOKEN` carry no tenant. They are now rejected even while the `tobogganing.core.machine_jwt_required` flag is OFF.
+- Token issuance (`/api/v1/auth/token`, `/api/v1/jwt/token`) takes the tenant only from the authenticated cluster or client record. If that record has no tenant, the request gets 401.
+- A refresh token without a tenant gets 401. Client API-key routes (`/api/v1/sdwan/clients/<id>/...`) take the tenant from the stored key record.
+- `require_tenant` and `require_scope` return **401** when the token is missing or invalid, or has no tenant claim. They return **403** when a scope is missing or the tenant does not match.
+- hub-api **fails startup** if the hubauth gRPC server cannot start, or if `penguin_dal` cannot be imported. Previously these failures were silent.
+
+**Upgrade steps (do these before upgrading hub-api):**
+1. Make sure every cluster and client record has a non-empty `tenant`.
+2. Switch each headend, client, and DNS node from static tokens to machine JWTs. Each node calls `POST /api/v1/auth/token` with `{node_id, node_type, api_key}`, uses the returned `access_token`, and rotates it through `POST /api/v1/auth/refresh`.
+3. Remove `HEADEND_API_TOKEN` and `ENROLLMENT_BOOTSTRAP_TOKEN` from node and hub configuration.
+4. Set `HUBAUTH_GRPC_TLS_CERT_PATH` and `HUBAUTH_GRPC_TLS_KEY_PATH`. Development only: `HUBAUTH_GRPC_INSECURE=1` lets the gRPC server start without TLS.
+5. Upgrade hub-api, then check that `/health` and `/ready` respond and that each node logs a successful token fetch.
+
+### 🎯 Major Features
+
+**Module Merges**
+- ✅ **WaddlePerf Integration** - Performance monitoring module merged into core
+- ✅ **Squawk DNS Integration** - Authoritative DNS module merged into network services
+
+**Security Hardening**
+- 🔒 **Cross-Tenant Cert-Issuance Fix** - Corrected certificate validation boundary between tenants
+- 🛡️ **Auth Rate-Limiting** - Added request rate limiting to authentication endpoints
+- 🔍 **Semgrep SAST Gate** - Security static analysis as hard requirement in CI/CD pipeline
+- 🐳 **CI Image-Build Fix** - Corrected container build process in GitHub Actions
+- 📊 **Hub API OpenTelemetry** - Full observability (logs + traces + metrics) for hub-api service
+
+### 📝 Documentation Updates
+
+- ✅ Corrected compliance posture documentation (removed unsubstantiated certifications)
+- ✅ Added honest GDPR/HIPAA/PCI DSS status ("designed toward" vs "certified")
+- ✅ Documented known compliance gaps and roadmap
+
+### 🔧 Release Notes
+
+This is a release-branch accumulation for v1.2.0. Final tagged release TBD pending promotion to `main`.
+
+---
+
 ## 🔧 v1.1.4 - "Build System Enhancement" (2025-08-22)
 
 ### 🎯 Major Improvements
@@ -110,7 +154,7 @@ docker buildx build --platform linux/arm64,linux/amd64 \
 # GUI client via Docker (recommended)
 docker build -f Dockerfile.gui-ubuntu -t gui-builder .
 
-# Test GUI package compilation  
+# Test GUI package compilation
 go build -v ./internal/gui
 
 # Lint verification (matches CI/CD)
@@ -182,7 +226,7 @@ golangci-lint run --timeout=10m
 ### 📚 Documentation Updates
 
 - 📖 **Comprehensive API Documentation** - Complete REST API reference with examples
-- 🏗️ **Updated Architecture Guide** - Enhanced with all new components and features  
+- 🏗️ **Updated Architecture Guide** - Enhanced with all new components and features
 - 🚀 **Improved Quick Start** - Step-by-step setup with all new services
 - ✨ **Feature Documentation** - Detailed guides for all enterprise features
 
@@ -205,7 +249,7 @@ golangci-lint run --timeout=10m
   - Affected: Native client through Fyne GUI dependency chain
   - Impact: Prevents potential DoS attacks via malformed image files
 
-- 🔐 **CVE golang.org/x/oauth2** (HIGH) - Fixed improper validation of syntactic correctness in OAuth2 library  
+- 🔐 **CVE golang.org/x/oauth2** (HIGH) - Fixed improper validation of syntactic correctness in OAuth2 library
   - Updated `golang.org/x/oauth2` from v0.15.0 to v0.27.0
   - Affected: Both headend proxy and native client
   - Impact: Prevents authorization bypass vulnerabilities
@@ -244,7 +288,7 @@ golangci-lint run --timeout=10m
 **Dependencies Updated**
 ```
 golang.org/x/image: v0.11.0 → v0.18.0
-golang.org/x/oauth2: v0.15.0 → v0.27.0  
+golang.org/x/oauth2: v0.15.0 → v0.27.0
 golang.org/x/crypto: v0.31.0 → v0.37.0
 golang.org/x/net: v0.21.0 → v0.39.0
 golang.org/x/sync: v0.10.0 → v0.13.0
@@ -268,7 +312,7 @@ golang.org/x/text: v0.21.0 → v0.24.0
 
 **Tested Components**
 - ✅ Headend proxy builds and runs successfully
-- ✅ Native client headless version builds successfully  
+- ✅ Native client headless version builds successfully
 - ✅ Website builds and deploys to production
 - ✅ Docker containers build with updated dependencies
 - ✅ All critical security vulnerabilities resolved
@@ -278,7 +322,7 @@ golang.org/x/text: v0.21.0 → v0.24.0
 # Headend proxy
 cd headend && go build -o headend-proxy ./proxy
 
-# Native client (headless)  
+# Native client (headless)
 cd clients/native && go build -o tobogganing-client-headless ./build-headless.go
 
 # Website
@@ -502,7 +546,7 @@ cd website && npm install && npm run build
 ### 📊 Project Statistics
 
 - **📁 Total Files**: 150+ across all components
-- **💻 Lines of Code**: 25,000+ 
+- **💻 Lines of Code**: 25,000+
 - **🏗️ Components**: 3 core services + website + infrastructure
 - **🌍 Platforms**: 6 supported deployment targets
 - **🔧 Languages**: Python, Go, TypeScript, YAML

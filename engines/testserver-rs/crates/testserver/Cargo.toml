@@ -1,0 +1,78 @@
+[package]
+name = "testserver"
+description = "WaddlePerf diagnostic probe target — Rust rewrite of engines/testserver (Go). REST (axum) + gRPC (tonic) surfaces, SeaORM persistence, JWT auth, OTLP tracing/metrics."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+repository.workspace = true
+
+[lib]
+name = "testserver"
+path = "src/lib.rs"
+
+[[bin]]
+name = "testserver"
+path = "src/main.rs"
+
+[dependencies]
+testserver-core = { workspace = true }
+testserver-db = { workspace = true }
+testserver-protocols = { workspace = true }
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "signal", "time", "sync"] }
+tokio-util = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true, features = ["env-filter", "json"] }
+clap = { workspace = true, features = ["derive"] }
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true }
+axum = { workspace = true }
+tower = { workspace = true, features = ["util"] }
+tower-http = { workspace = true, features = ["cors", "limit", "trace"] }
+tonic = { workspace = true, features = ["router", "transport"] }
+tonic-prost = { workspace = true }
+prost = { workspace = true }
+metrics = { workspace = true }
+metrics-exporter-prometheus = { workspace = true }
+opentelemetry = { workspace = true }
+opentelemetry_sdk = { workspace = true, features = ["rt-tokio"] }
+opentelemetry-otlp = { workspace = true, features = ["grpc-tonic"] }
+opentelemetry-appender-tracing = { workspace = true }
+tracing-opentelemetry = { workspace = true }
+rustls = { workspace = true, features = ["ring", "std", "tls12", "logging"] }
+rand = { workspace = true }
+# Used only by the `healthcheck` CLI subcommand (native Rust HEALTHCHECK,
+# never curl, per devops-containers.md) to GET /health from the running
+# server.
+reqwest = { workspace = true, features = ["json", "rustls-no-provider"] }
+
+[build-dependencies]
+tonic-prost-build = { workspace = true }
+protoc-bin-vendored = { workspace = true }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
+penguin-aaa = { workspace = true }
+# EC P-256 keypair generation for ES256 JWT tests only.
+p256 = { workspace = true }
+rand_core = { workspace = true }
+# HMAC-SHA256 token forging for the HS256 alg-confusion regression test
+# only — never used outside #[cfg(test)].
+hmac = { workspace = true }
+sha2 = { workspace = true }
+# In-process mock OTLP collector for tests/telemetry_smoke.rs — generated
+# tonic client/server stubs for the standard OTLP collector services
+# (trace/metrics/logs), not a runtime dependency of the service itself.
+opentelemetry-proto = { workspace = true, features = ["gen-tonic", "trace", "metrics", "logs"] }
+tokio-stream = { workspace = true, features = ["net"] }
+tower = { workspace = true, features = ["util"] }
+# Minimal local HTTP/1.1 mock server for handler success-path tests —
+# mirrors testserver-protocols' own `spawn_http1_server` test helper.
+hyper = { workspace = true, features = ["server", "http1"] }
+hyper-util = { workspace = true, features = ["tokio"] }
+http-body-util = { workspace = true }
+bytes = { workspace = true }
+# MockDatabase for exercising the "DB actually connected" success paths of
+# handlers that use testserver-db's SwitchableStore.
+sea-orm = { workspace = true, features = ["mock"] }

@@ -1,0 +1,26 @@
+name: No-Stubs Gate
+
+# Fatal on PRs into main and release/v*.X (enforcing-no-stubs skill).
+# Feature-branch pushes are not gated, so WIP backup pushes stay frictionless.
+on:
+  pull_request:
+    branches: [ main, 'release/v*' ]
+
+permissions:
+  contents: read
+
+jobs:
+  no-stubs-gate:
+    name: No-Stubs Gate (fatal)
+    # CI Runner Routing: positive-trust (see ci.yml); forks and base-main PRs are GitHub-hosted.
+    # Positive-trust routing: dal2alpha only for same-repo non-main pushes / same-repo PRs into non-main; all else GitHub-hosted.
+    runs-on: ${{ fromJSON(((github.event_name == 'push' && startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'main')) && '{"group":"dal2alpha"}' || '"ubuntu-24.04"') }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5  # v4
+        with:
+          persist-credentials: false
+      - name: Gate self-test (must pass clean, fail on stub, fail on zero files)
+        run: bash scripts/ci/test-check-no-stubs.sh
+      - name: No-stubs gate
+        run: bash scripts/ci/check-no-stubs.sh
